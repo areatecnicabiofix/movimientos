@@ -85,6 +85,7 @@
     <div class="tab" id="tb_ws" onclick="ver('ws')">Workshop</div>
     <div class="tab" id="tb_qp" onclick="ver('qp')">Qué producir</div>
     <div class="tab" id="tb_cotas" onclick="ver('cotas')">Cotas (estadística)</div>
+    <div class="tab" id="tb_per" onclick="ver('per')">Personal</div>
   </div>
 
   <!-- ================= FAMILIA (aplica a todas las pestañas) ================= -->
@@ -259,6 +260,21 @@
     <div class="card" id="cGrafico" style="display:none"></div>
     <div class="card"><div class="tabla-wrap" id="cLista"><p class="mut">Cargando…</p></div></div>
   </div>
+
+  <!-- ================= PERSONAL (horarios del sistema de personal) ================= -->
+  <div id="p_per" class="hide">
+    <div class="fila">
+      <button class="btn gris" onclick="perMes(-1)">◀</button>
+      <b id="perMesTxt" style="min-width:130px; text-align:center;"></b>
+      <button class="btn gris" id="perSig" onclick="perMes(1)">▶</button>
+      <select id="perEmp" onchange="renderPer()"><option value="">Todos los empleados</option></select>
+      <button class="btn gris noprint" onclick="perCsv()">Descargar CSV</button>
+    </div>
+    <p class="mut">Datos del sistema de personal (fichadas de la tablet y planilla en papel). Tocá un empleado para ver día por día.</p>
+    <div class="kpis" id="perKpis"></div>
+    <div class="card"><h2>Resumen del mes por empleado</h2><div class="tabla-wrap" id="perResumen"><p class="mut">Cargando…</p></div></div>
+    <div class="card"><h2 id="perDetTit">Día por día</h2><div class="tabla-wrap" id="perDetalle"></div></div>
+  </div>
 </div>
 
 <script>
@@ -272,9 +288,115 @@ function rpc(nombre, args){
   return BIOFIX.sesion.then(function(){ return BIOFIX.supabase.rpc(nombre, args || {}); })
     .then(function(r){ if (r.error) throw new Error(r.error.message); return r.data; });
 }
+/* ---------------- Personal: horarios del sistema de personal (vista rrhh_v_dias) ----------------
+   Solo administración puede verlos (reglas de la base: el usuario tecnica es admin de RRHH). */
+var PER = null, PER_MES = null;
+var PER_DIAS = ['dom','lun','mar','mié','jue','vie','sáb'];
+var PER_MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function perMesActual(){ var d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' })); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function perHoy(){ var d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' })); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function perMin(iv){                       // "HH:MM:SS", "1 day 02:00:00" o null -> minutos
+  if (iv == null || iv === '') return 0;
+  var s = String(iv), dias = 0, m = /(-?\d+)\s+days?/.exec(s); if (m) { dias = Number(m[1]); s = s.replace(m[0], '').trim(); }
+  var neg = s.charAt(0) === '-'; if (neg) s = s.slice(1);
+  var p = s.split(':'), min = (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0) + Math.round((Number(p[2]) || 0) / 60);
+  return dias * 1440 + (neg ? -min : min);
+}
+function perH(min){ if (!min) return ''; var s = min < 0 ? '-' : ''; min = Math.abs(Math.round(min)); return s + Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0'); }
+function perMes(delta){
+  var p = (PER_MES || perMesActual()).split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
+  PER_MES = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  cargarPer();
+}
+function cargarPer(){
+  PER_MES = PER_MES || perMesActual();
+  var p = PER_MES.split('-');
+  $('perMesTxt').textContent = PER_MESES[Number(p[1]) - 1].charAt(0).toUpperCase() + PER_MESES[Number(p[1]) - 1].slice(1) + ' ' + p[0];
+  $('perSig').disabled = PER_MES >= perMesActual();
+  $('perResumen').innerHTML = '<p class="mut">Cargando…</p>'; $('perDetalle').innerHTML = '';
+  var desde = PER_MES + '-01', h = new Date(Number(p[0]), Number(p[1]), 1), hasta = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-01';
+  BIOFIX.sesion.then(function(){
+    return BIOFIX.supabase.from('rrhh_v_dias').select('*').gte('fecha', desde).lt('fecha', hasta).order('nombre').order('fecha');
+  }).then(function(r){
+    if (r.error) throw new Error(r.error.message);
+    PER = r.data || [];
+    var hoy = perHoy();
+    PER = PER.filter(function(x){ return x.fecha <= hoy; });   // los días que todavía no pasaron (licencias cargadas a futuro) no cuentan
+    var sel = $('perEmp'), act = sel.value, noms = {};
+    PER.forEach(function(x){ noms[x.empleado_id] = x.nombre; });
+    sel.innerHTML = '<option value="">Todos los empleados</option>' + Object.keys(noms).sort(function(a, b){ return noms[a].localeCompare(noms[b], 'es'); })
+      .map(function(id){ return '<option value="'+esc(id)+'"'+(id===act?' selected':'')+'>'+esc(noms[id])+'</option>'; }).join('');
+    if (act && !noms[act]) sel.value = '';
+    renderPer();
+  }).catch(function(e){
+    PER = null;
+    $('perResumen').innerHTML = '<p class="mut" style="color:#b91c1c">No se pudieron leer los horarios: ' + esc(e.message) + '</p>';
+  });
+}
+function perEsAusencia(x){ return !x.hora_entrada && !x.hora_salida && /ausen|falt/i.test(String(x.estado || '') + ' ' + String(x.tipo_ausencia || '')); }
+function perResumirEmp(filas){
+  var r = { dias: 0, trab: 0, extra: 0, tarde: 0, nTarde: 0, antes: 0, nAntes: 0, recup: 0, permiso: 0, ausJ: 0, ausI: 0, jornada: 0 };
+  filas.forEach(function(x){
+    if (x.hora_entrada || x.hora_salida) r.dias++;
+    r.trab += perMin(x.trabajado); r.extra += perMin(x.horas_extra); r.recup += perMin(x.recuperado); r.permiso += perMin(x.horas_permiso);
+    var t = perMin(x.llegada_tarde); if (t > 0) { r.tarde += t; r.nTarde++; }
+    var a = perMin(x.salida_anticipada); if (a > 0) { r.antes += a; r.nAntes++; }
+    if (perEsAusencia(x)) { if (x.justificada) r.ausJ++; else r.ausI++; }
+    r.jornada = x.jornada_min || r.jornada;
+  });
+  return r;
+}
+function renderPer(){
+  if (!PER) return;
+  var emp = $('perEmp').value, por = {}, noms = {};
+  PER.forEach(function(x){ (por[x.empleado_id] = por[x.empleado_id] || []).push(x); noms[x.empleado_id] = x.nombre; });
+  var ids = Object.keys(por).filter(function(id){ return !emp || id === emp; }).sort(function(a, b){ return noms[a].localeCompare(noms[b], 'es'); });
+  var tot = { trab: 0, extra: 0, tarde: 0, ausI: 0, ausJ: 0 };
+  var filas = ids.map(function(id){
+    var r = perResumirEmp(por[id]);
+    tot.trab += r.trab; tot.extra += r.extra; tot.tarde += r.nTarde; tot.ausI += r.ausI; tot.ausJ += r.ausJ;
+    return '<tr class="click" onclick="perVerEmp(\''+esc(id)+'\')"><td><b>'+esc(noms[id])+'</b></td><td class="r">'+r.dias+'</td><td class="r">'+perH(r.trab)+'</td><td class="r">'+perH(r.extra)+'</td><td class="r">'+perH(r.recup)+'</td>'+
+      '<td class="r">'+(r.nTarde ? r.nTarde+' ('+perH(r.tarde)+')' : '')+'</td><td class="r">'+(r.nAntes ? r.nAntes+' ('+perH(r.antes)+')' : '')+'</td><td class="r">'+perH(r.permiso)+'</td>'+
+      '<td class="r">'+(r.ausJ||'')+'</td><td class="r">'+(r.ausI ? '<span class="pill mal">'+r.ausI+'</span>' : '')+'</td></tr>';
+  }).join('');
+  $('perKpis').innerHTML =
+    '<div class="kpi"><div class="l">Horas trabajadas</div><div class="v">'+(perH(tot.trab)||'0:00')+'</div></div>'+
+    '<div class="kpi"><div class="l">Horas extra</div><div class="v">'+(perH(tot.extra)||'0:00')+'</div></div>'+
+    '<div class="kpi"><div class="l">Llegadas tarde</div><div class="v">'+tot.tarde+'</div></div>'+
+    '<div class="kpi"><div class="l">Ausencias justificadas</div><div class="v">'+tot.ausJ+'</div></div>'+
+    '<div class="kpi"><div class="l">Ausencias sin justificar</div><div class="v">'+tot.ausI+'</div></div>';
+  $('perResumen').innerHTML = ids.length ? '<table><thead><tr><th>Empleado</th><th>Días trabajados</th><th>Horas trabajadas</th><th>Horas extra</th><th>Recuperado</th><th>Llegadas tarde</th><th>Salidas antes</th><th>Permisos</th><th>Ausencias justif.</th><th>Ausencias sin justif.</th></tr></thead><tbody>'+filas+'</tbody></table>'
+    : '<p class="mut">No hay registros en este mes.</p>';
+  if (emp) perVerEmp(emp); else { $('perDetTit').textContent = 'Día por día'; $('perDetalle').innerHTML = '<p class="mut">Elegí un empleado (arriba o tocando su fila) para ver el detalle.</p>'; }
+}
+function perVerEmp(id){
+  var filas = (PER || []).filter(function(x){ return x.empleado_id === id; });
+  if (!filas.length) return;
+  $('perDetTit').textContent = 'Día por día — ' + filas[0].nombre;
+  $('perDetalle').innerHTML = '<table><thead><tr><th>Día</th><th>Estado</th><th>Llegada</th><th>Salida</th><th>Trabajado</th><th>Extra</th><th>Tarde</th><th>Salió antes</th><th>Recuperado</th><th>Permiso</th><th>Observación</th></tr></thead><tbody>' +
+    filas.map(function(x){
+      var f = new Date(x.fecha + 'T12:00:00'), dia = PER_DIAS[f.getDay()] + ' ' + f.getDate();
+      var est = x.estado || '';
+      if (perEsAusencia(x)) est = '<span class="pill '+(x.justificada?'reg':'mal')+'">'+esc(x.tipo_ausencia || est || 'Ausente')+(x.justificada?' (justif.)':'')+'</span>';
+      else est = esc(est);
+      var perm = x.salida_permiso ? String(x.salida_permiso).slice(0,5)+'–'+String(x.regreso_permiso||'').slice(0,5)+(x.motivo_permiso?' '+x.motivo_permiso:'') : '';
+      var obs = [x.justificacion, x.obs].filter(Boolean).join(' · ');
+      return '<tr><td>'+dia+'</td><td>'+est+'</td><td>'+esc(x.hora_entrada||'')+'</td><td>'+esc(x.hora_salida||'')+'</td><td class="r">'+perH(perMin(x.trabajado))+'</td><td class="r">'+perH(perMin(x.horas_extra))+'</td>'+
+        '<td class="r">'+perH(perMin(x.llegada_tarde))+'</td><td class="r">'+perH(perMin(x.salida_anticipada))+'</td><td class="r">'+perH(perMin(x.recuperado))+'</td><td>'+esc(perm)+'</td><td>'+esc(obs)+'</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+function perCsv(){
+  if (!PER || !PER.length) return;
+  var emp = $('perEmp').value, cols = ['nombre','fecha','estado','hora_entrada','hora_salida','trabajado','horas_extra','llegada_tarde','salida_anticipada','recuperado','horas_permiso','tipo_ausencia','justificada','justificacion','obs'];
+  var q = function(v){ v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  var txt = cols.join(';') + '\n' + PER.filter(function(x){ return !emp || x.empleado_id === emp; }).map(function(x){ return cols.map(function(c){ return q(x[c]); }).join(';'); }).join('\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'horarios-' + PER_MES + '.csv'; a.click();
+}
+
 function ver(t){
   ACT = t;
-  ['ale','aud','wip','lote','lt','rend','prod','rp','ws','qp','cotas'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
+  ['ale','aud','wip','lote','lt','rend','prod','rp','ws','qp','cotas','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
   if (t === 'cotas' && !COTAS.length) cargarCotas();
   if (t === 'wip' && !WIP) cargarWip();
   if (t === 'aud' && !AUD_OK) cargarAud();
@@ -284,6 +406,7 @@ function ver(t){
   if (t === 'qp' && !QP) cargarQp();
   if (t === 'rp' && !RP) cargarRp();
   if (t === 'ws' && !WS) cargarWs();
+  if (t === 'per' && !PER) cargarPer();
 }
 
 /* ---------------- Familia: Implantes / Componentes / Instrumental ----------------
