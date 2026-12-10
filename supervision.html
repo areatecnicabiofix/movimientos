@@ -302,6 +302,8 @@ function perMin(iv){                       // "HH:MM:SS", "1 day 02:00:00" o nul
   var p = s.split(':'), min = (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0) + Math.round((Number(p[2]) || 0) / 60);
   return dias * 1440 + (neg ? -min : min);
 }
+/* Igual que en el sistema de personal (02/12/2026): tarde, salida antes, recuperado y extra cuentan desde 10 min y de 5 en 5. */
+function perM10(iv){ var m = Math.floor(perMin(iv)); return m < 10 ? 0 : Math.floor(m / 5) * 5; }
 function perH(min){ if (!min) return ''; var s = min < 0 ? '-' : ''; min = Math.abs(Math.round(min)); return s + Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0'); }
 function perMes(delta){
   var p = (PER_MES || perMesActual()).split('-'), d = new Date(Number(p[0]), Number(p[1]) - 1 + delta, 1);
@@ -338,9 +340,9 @@ function perResumirEmp(filas){
   var r = { dias: 0, trab: 0, extra: 0, tarde: 0, nTarde: 0, antes: 0, nAntes: 0, recup: 0, permiso: 0, ausJ: 0, ausI: 0, jornada: 0 };
   filas.forEach(function(x){
     if (x.hora_entrada || x.hora_salida) r.dias++;
-    r.trab += perMin(x.trabajado); r.extra += perMin(x.horas_extra); r.recup += perMin(x.recuperado); r.permiso += perMin(x.horas_permiso);
-    var t = perMin(x.llegada_tarde); if (t > 0) { r.tarde += t; r.nTarde++; }
-    var a = perMin(x.salida_anticipada); if (a > 0) { r.antes += a; r.nAntes++; }
+    r.trab += perMin(x.trabajado); r.extra += perM10(x.horas_extra); r.recup += perM10(x.recuperado); r.permiso += perMin(x.horas_permiso);
+    var t = perM10(x.llegada_tarde); if (t > 0) { r.tarde += t; r.nTarde++; }
+    var a = perM10(x.salida_anticipada); if (a > 0) { r.antes += a; r.nAntes++; }
     if (perEsAusencia(x)) { if (x.justificada) r.ausJ++; else r.ausI++; }
     r.jornada = x.jornada_min || r.jornada;
   });
@@ -381,8 +383,8 @@ function perVerEmp(id){
       else est = esc(est);
       var perm = x.salida_permiso ? String(x.salida_permiso).slice(0,5)+'–'+String(x.regreso_permiso||'').slice(0,5)+(x.motivo_permiso?' '+x.motivo_permiso:'') : '';
       var obs = [x.justificacion, x.obs].filter(Boolean).join(' · ');
-      return '<tr><td>'+dia+'</td><td>'+est+'</td><td>'+esc(x.hora_entrada||'')+'</td><td>'+esc(x.hora_salida||'')+'</td><td class="r">'+perH(perMin(x.trabajado))+'</td><td class="r">'+perH(perMin(x.horas_extra))+'</td>'+
-        '<td class="r">'+perH(perMin(x.llegada_tarde))+'</td><td class="r">'+perH(perMin(x.salida_anticipada))+'</td><td class="r">'+perH(perMin(x.recuperado))+'</td><td>'+esc(perm)+'</td><td>'+esc(obs)+'</td></tr>';
+      return '<tr><td>'+dia+'</td><td>'+est+'</td><td>'+esc(x.hora_entrada||'')+'</td><td>'+esc(x.hora_salida||'')+'</td><td class="r">'+perH(perMin(x.trabajado))+'</td><td class="r">'+perH(perM10(x.horas_extra))+'</td>'+
+        '<td class="r">'+perH(perM10(x.llegada_tarde))+'</td><td class="r">'+perH(perM10(x.salida_anticipada))+'</td><td class="r">'+perH(perM10(x.recuperado))+'</td><td>'+esc(perm)+'</td><td>'+esc(obs)+'</td></tr>';
     }).join('') + '</tbody></table>';
 }
 function perCsv(){
