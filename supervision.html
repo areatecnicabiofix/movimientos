@@ -89,7 +89,7 @@
   </div>
 
   <!-- ================= FAMILIA (aplica a todas las pestañas) ================= -->
-  <div class="fila famfila">
+  <div class="fila famfila" id="famFila">
     <b>Mostrar:</b>
     <input type="hidden" id="fFam" value="">
     <button class="fambtn act" data-fam="" onclick="cambiarFam('')">Todo</button>
@@ -409,6 +409,7 @@ function ver(t){
   if (t === 'rp' && !RP) cargarRp();
   if (t === 'ws' && !WS) cargarWs();
   if (t === 'per' && !PER) cargarPer();
+  $('famFila').classList.toggle('hide', t === 'per');   // Personal no tiene productos: sin filtro de familia
 }
 
 /* ---------------- Familia: Implantes / Componentes / Instrumental ----------------
