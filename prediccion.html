@@ -558,6 +558,8 @@ function renderPerfil(){
     '* = la medida no tiene lotes propios que hayan terminado ese tramo: se usa el producto.</p>';
 }
 function renderEval(){
+  if (D.histError) { $('evalBox').innerHTML = '<span style="color:#b91c1c">No se pudo cargar la historia por medida: ' + esc(D.histError) + '. Tocá ↻ Actualizar.</span>';
+    $('pfLista').innerHTML = '<p class="mut">No disponible.</p>'; return; }
   var E = D.evaluacion || {}, P = E.por_producto || {}, ks = Object.keys(P).filter(function(k){ return k !== '*' && P[k].lotes > 0; });
   if (!ks.length) {
     $('evalBox').innerHTML = E.desde ? 'Se guarda lo que predice esta pantalla desde el <b>' + fCorta(E.desde) + '</b> (' + n0(E.fotos_guardadas) + ' predicciones). ' +
@@ -580,7 +582,7 @@ function renderEval(){
 }
 // Foto del día: se guarda solo con la configuración por defecto, para que las predicciones sean comparables entre días
 function guardarFoto(){
-  if (!SIM || $('selOrden').value !== 'stock' || !$('conInicial').checked || String($('selDias').value) !== '60') return;
+  if (!SIM || D.histError || $('selOrden').value !== 'stock' || !$('conInicial').checked || String($('selDias').value) !== '60') return;
   var filas = [];
   Object.keys(SIM.lotes).forEach(function(k){
     var L = SIM.lotes[k], pend = L.total - (L.etapas.sala || 0);
@@ -600,8 +602,13 @@ function cargar(){
   $('etaLista').innerHTML = '<p class="mut">Cargando…</p>';
   var d = Number($('selDias').value) || 60;
   Array.prototype.forEach.call(document.querySelectorAll('.nDias'), function(x){ x.textContent = d; });
-  rpc('prediccion_datos', { p_dias: d }).then(function(r){
+  // La historia por medida se pide aparte y en paralelo (cada pedido tiene su propio límite de tiempo en Supabase).
+  // Si falla, el resto de la pantalla funciona igual.
+  var hist = rpc('prediccion_historia').catch(function(e){ console.warn('Historia por medida', e); return { error: e.message || String(e) }; });
+  Promise.all([rpc('prediccion_datos', { p_dias: d }), hist]).then(function(rr){
+    var r = rr[0], h = rr[1] || {};
     D = r || {};
+    D.perfil = h.perfil || {}; D.evaluacion = h.evaluacion || {}; D.histError = h.error || (h.perfil ? null : 'sin datos');
     FERIADOS = {}; (D.feriados || []).forEach(function(f){ FERIADOS[String(f).slice(0, 10)] = true; });
     prepararPerfil();
     SIM = simular();
