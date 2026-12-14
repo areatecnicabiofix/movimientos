@@ -348,11 +348,44 @@ function simular(){
     entrantes[d].forEach(function(x){ adelante[x.e].push(x.p); });
     if (porStock) {   // primero lo que se está por acabar (menos de 30 días de stock en Sala Blanca), después por orden de llegada
       var dCal = (SIM_DIAS[d] - ahora) / 86400000;
+      // Lo que ya está más adelante en el recorrido (o en camino) de cada medida: eso ya va a cubrir parte de la falta
+      var masAdelante = {}, acum = {};
+      for (var ie = ETAPAS.length - 1; ie >= 0; ie--) {
+        var ee = ETAPAS[ie];
+        masAdelante[ee] = Object.assign({}, acum);
+        [adelante[ee], atras[ee]].forEach(function(c){ c.forEach(function(p){ if (!p.L.testigo) acum[p.L.clave] = (acum[p.L.clave] || 0) + p.q; }); });
+      }
+      (entrantes[d + 1] || []).forEach(function(x){ if (!x.p.L.testigo) Object.keys(masAdelante).forEach(function(ee){ if (ETAPAS.indexOf(ee) < ETAPAS.indexOf(x.e)) masAdelante[ee][x.p.L.clave] = (masAdelante[ee][x.p.L.clave] || 0) + x.p.q; }); });
       ETAPAS.forEach(function(e){
         // lo estancado de una medida que se está por acabar no queda al final: pasa con las urgentes
         for (var j = atras[e].length - 1; j >= 0; j--) if (cobertura(atras[e][j].L, dCal) < 30) adelante[e].push(atras[e].splice(j, 1)[0]);
         if (adelante[e].length < 2) return;
-        adelante[e].forEach(function(p){ var cb = cobertura(p.L, dCal); p.u = cb < 30 ? cb : null; });
+        // Se juntan las partes del mismo lote que se separaron otros días (mismo lote y misma fecha de llegada)
+        var junt = {}, cola2 = [];
+        adelante[e].forEach(function(p){
+          if (p.t === 0 || p.L.testigo) { cola2.push(p); return; }
+          var kk = (p.L.lote || '') + '|' + p.L.clave + '|' + p.t;
+          if (junt[kk]) junt[kk].q += p.q; else { junt[kk] = p; cola2.push(p); }
+        });
+        adelante[e] = cola2;
+        // Solo pasa adelante LO QUE HACE FALTA de cada medida (hasta cubrir 30 días de consumo), no el lote entero:
+        // en la planta se controla a pedido la cantidad necesaria y el resto del lote sigue esperando.
+        var falta = {};
+        adelante[e].slice().sort(function(a, b){ return a.t - b.t; }).forEach(function(p){
+          if (p.t === 0) return;
+          if (p.L.testigo) { p.u = p.L.urgente ? 0 : null; return; }
+          var cb = cobertura(p.L, dCal);
+          if (!(cb < 30)) { p.u = null; return; }
+          var k = p.L.clave, c = CONS[k] || 0;
+          if (falta[k] == null) falta[k] = Math.max(0, c * 30 - ((STK[k] || 0) - c * dCal) - ((masAdelante[e] || {})[k] || 0));
+          if (falta[k] <= 0.5) { p.u = null; return; }
+          p.u = cb;
+          if (p.q > falta[k] + 0.5) {                 // se separa: lo que hace falta pasa adelante, el resto sigue en su lugar
+            adelante[e].push({ L: p.L, q: p.q - falta[k], t: p.t, u: null });
+            p.q = falta[k];
+          }
+          falta[k] -= p.q;
+        });
         adelante[e].sort(function(a, b){
           if (a.t === 0 || b.t === 0) return a.t - b.t;                    // lo que ya se está haciendo, primero
           if ((a.u != null) !== (b.u != null)) return a.u != null ? -1 : 1;
