@@ -79,7 +79,10 @@
       Si una partida lleva parada en un sector mucho más que lo normal (el doble de la mediana de ese sector, mínimo 30 días) se marca <b>estancada</b> y se la pone al final de esa cola (salvo que sea de una medida que se está por acabar).
       Sábados, domingos y feriados (RRHH) no se trabaja. Solo implantes.
       <br><b>Se actualiza sola con cada movimiento:</b> cuando un lote se empieza a controlar, a blastinar o sale, la fecha se recalcula desde donde está.
-      <b>Si se lo prioriza</b> = la fecha si se lo hace pasar primero en cada sector (solo el tiempo de hacerlo, sin cola).<span id="tTiempos"></span></div>
+      <b>Si se lo prioriza</b> = la fecha si se lo hace pasar primero en cada sector (solo el tiempo de hacerlo, sin cola).
+      <br><b>Primeras en Sala Blanca según la historia de la medida</b> = cuándo llegaron sus primeras piezas a Sala Blanca, en la realidad, los lotes de esa misma medida que estaban igual de avanzados
+      (típico – con margen; ver la tabla de abajo). Debajo, la fecha "si se lo controla apenas llega", que es el tiempo de fabricación sin la espera en Control.
+      Cada vez que se abre esta pantalla se guarda lo que predice para cada lote, y cuando el lote llega a Sala Blanca se compara con lo real: con eso se corrige sola.<span id="tTiempos"></span></div>
     <div class="fila">
       <input id="etaBuscar" placeholder="Buscar lote, producto o medida…" oninput="renderEta()" style="min-width:240px">
       <select id="etaEtapa" onchange="renderEta()"><option value="">Todas las etapas</option></select>
@@ -91,6 +94,21 @@
     </div>
     <div class="kpis" id="etaKpis"></div>
     <div class="card"><div class="tabla-wrap" id="etaLista"><p class="mut">Cargando…</p></div></div>
+    <div class="card"><h2>Cómo viene acertando el modelo</h2><div id="evalBox" class="mut">Cargando…</div></div>
+    <div class="card">
+      <h2>Tiempo de máquina a Sala Blanca (primeras piezas) según la historia de cada medida</h2>
+      <div class="nota">Se arma con <b>los lotes que salieron de máquina en el último año</b>, separando el tiempo en tres tramos porque se comportan distinto:
+        <b>Máquina → Control</b> (los lavados), <b>Espera en Control</b> (se controla a pedido: es lo que genera los casos de 100 días o más) y <b>En Control → primeras piezas en Sala Blanca</b>.
+        "Total sin la espera" es el tiempo de fabricación propiamente dicho; la espera depende de cuándo hace falta esa medida.
+        Se mide hasta las <b>primeras</b> piezas porque el resto del lote muchas veces se controla semanas o meses después, cuando esa medida hace falta: eso no es fabricación sino stock esperando, y lo calcula la simulación de arriba según el stock de cada medida.
+        Los lotes que <b>todavía no terminaron un tramo también cuentan</b>, como "por lo menos lo que ya llevan" (si no se los contara, el modelo daría tiempos más cortos que los reales).
+        Los lotes más nuevos pesan más (uno de hace 6 meses pesa la mitad que uno de hoy), así se va acomodando a cómo trabaja la planta ahora.
+        Si una medida tiene pocos lotes, se completa con el resto de las medidas del producto, para que 1 o 2 casos raros no definan la estimación.
+        <b>Típico</b> = la mitad de los lotes lo hace en ese tiempo o menos · <b>Con margen</b> = el 80%.
+        <b>Fuera de lo normal</b> = lotes en curso que en su tramo actual ya llevan más que el 90% de los lotes de su medida: no se borran de la historia, se marcan para revisar.</div>
+      <div class="fila"><input id="pfBuscar" placeholder="Buscar producto o medida…" oninput="renderPerfil()" style="min-width:220px"></div>
+      <div class="tabla-wrap" id="pfLista"><p class="mut">Cargando…</p></div>
+    </div>
   </div>
 
   <!-- ===================== CARGA POR SECTOR ===================== -->
@@ -158,7 +176,7 @@
  * Predicción (25/11/2026) — todo se calcula acá con un solo pedido a Supabase:
  *   prediccion_datos(p_dias) -> { wip, capacidad, demanda, lead, rendimiento, cotas, deriva, feriados }
  * ========================================================================== */
-var D = null, SIM = null, ACT = 'eta';
+var D = null, SIM = null, ACT = 'eta', PF = null;
 var ETAPAS = ['maq','lp','abr','vap','sec','ctrl','lg','bla','lf'];
 var NOM = { maq:'Máquina', lp:'Lavado Primario', abr:'Abrillantado', vap:'Vaporeado', sec:'Lavado Secundario', ctrl:'Control de Calidad',
             lg:'Lavado Grueso', bla:'Blasting', lf:'Lavado Final', sala:'Sala Blanca' };
@@ -378,6 +396,204 @@ function leadNuevo(p){
   return { fila: fila == null ? 365 : fila, rapido: rap, finHorizonte: fila == null };
 }
 
+/* ============================================================================
+ * HISTORIA POR MEDIDA (14/12/2026) — aprende de los lotes reales
+ *  El tiempo de un lote se separa en 3 tramos, porque se comportan muy distinto:
+ *    a = de la primera salida de máquina hasta que llega a Control (lavados: es trabajo, bastante parejo)
+ *    e = espera en Control (se controla a pedido: depende de si esa medida hace falta; es lo que genera los casos de 100+ días)
+ *    c = desde que se empieza a controlar hasta que llegan las primeras piezas a Sala Blanca (trabajo)
+ *  Lo que el lote completo tarda de ahí en más depende de cuándo se controla el resto (a pedido): eso lo resuelve la simulación.
+ *  - Cada lote aporta un dato por tramo. Si el tramo todavía no terminó, cuenta como "por lo menos lo que ya lleva" (Kaplan-Meier):
+ *    así los lotes parados no desaparecen de la historia y el modelo no queda optimista.
+ *  - Peso por antigüedad: vida media VIDA_MEDIA días (se acomoda a cómo trabaja la planta ahora).
+ *  - Respaldo: la medida se mezcla con el producto+tetón (o el producto) según cuántos lotes propios tenga (K_RESPALDO).
+ *  - Para un lote en curso se usa el tiempo CONDICIONAL: entre los lotes que ya llevaban lo mismo en ese tramo, cuánto tardaron.
+ * ========================================================================== */
+var VIDA_MEDIA = 180, K_RESPALDO = 3, TRAMOS = ['a', 'e', 'c'];
+var NOM_TRAMO = { a: 'Máquina → llega a Control', e: 'Esperando Control', c: 'En Control → primeras en Sala Blanca' };
+function km(obs){
+  obs = obs.filter(function(o){ return o.n > 0 && o.w > 0; }).sort(function(a, b){ return a.d - b.d; });
+  var riesgo = 0; obs.forEach(function(o){ riesgo += o.n * o.w; });
+  var S = 1, pasos = [], i = 0, maxT = obs.length ? obs[obs.length - 1].d : 0, nEv = 0, maxEv = 0;
+  while (i < obs.length) {
+    var t = obs[i].d, ev = 0, sale = 0;
+    while (i < obs.length && obs[i].d === t) { var x = obs[i].n * obs[i].w; if (obs[i].ev) { ev += x; nEv++; maxEv = t; } sale += x; i++; }
+    if (ev > 0 && riesgo > 0) { S *= (1 - ev / riesgo); pasos.push({ t: t, S: S }); }
+    riesgo -= sale;
+  }
+  return { pasos: pasos, maxT: maxT, n: obs.length, nEv: nEv, maxEv: maxEv };
+}
+function sDe(K, t){ var s = 1; for (var i = 0; i < K.pasos.length && K.pasos[i].t <= t; i++) s = K.pasos[i].S; return s; }
+// días del tramo en que ya terminó la fracción q de los que seguían a los "desde" días (null = la historia no llega tan lejos)
+function cuantil(K, q, desde){
+  if (!K || !K.n) return null;
+  desde = desde || 0;
+  var obj = sDe(K, desde) * (1 - q);
+  for (var i = 0; i < K.pasos.length; i++) if (K.pasos[i].t >= desde && K.pasos[i].S <= obj + 1e-9) return Math.max(desde, K.pasos[i].t);
+  return null;
+}
+function mediana(a){ a = a.filter(function(x){ return x != null && !isNaN(x); }).sort(function(x, y){ return x - y; }); if (!a.length) return null;
+  var m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+function diasEntre(x, y){ return Math.max(0, (y - x) / 86400000); }
+function prepararPerfil(){
+  var P = D.perfil || {}, hoy = Date.now(), G = {}, LM = {}, ROT = {};
+  function grupo(k, info){ return G[k] || (G[k] = { obs: { a: [], e: [], c: [] }, term: 0, curso: 0, lotes: [], info: info }); }
+  (P.lotes || []).forEach(function(l){
+    var maq = new Date(l.maq).getTime(), pc = l.pc ? new Date(l.pc).getTime() : null, ec = l.ec ? new Date(l.ec).getTime() : null,
+        s90 = l.sala_1 ? new Date(l.sala_1).getTime() : null;
+    if (pc != null && pc < maq) pc = null;                       // datos viejos fuera de orden
+    if (ec != null && (pc == null || ec < pc)) ec = null;
+    var w = Math.pow(0.5, diasEntre(maq, hoy) / VIDA_MEDIA), obs = { a: [], e: [], c: [] }, tramo, trans;
+    // si ya llegó a Sala Blanca sin uno de los registros intermedios (cargas viejas), ese tramo no se cuenta
+    if (pc != null) obs.a.push({ d: diasEntre(maq, pc), n: 1, w: w, ev: true }); else if (s90 == null) obs.a.push({ d: diasEntre(maq, hoy), n: 1, w: w, ev: false });
+    if (pc != null && ec != null) obs.e.push({ d: diasEntre(pc, ec), n: 1, w: w, ev: true }); else if (pc != null && s90 == null) obs.e.push({ d: diasEntre(pc, hoy), n: 1, w: w, ev: false });
+    if (ec != null && s90 != null && s90 >= ec) obs.c.push({ d: diasEntre(ec, s90), n: 1, w: w, ev: true }); else if (ec != null && s90 == null) obs.c.push({ d: diasEntre(ec, hoy), n: 1, w: w, ev: false });
+    if (s90 != null) { tramo = 'fin'; trans = 0; }
+    else if (pc == null) { tramo = 'a'; trans = diasEntre(maq, hoy); }
+    else if (ec == null) { tramo = 'e'; trans = diasEntre(pc, hoy); }
+    else { tramo = 'c'; trans = diasEntre(ec, hoy); }
+    var kM = clave(l.producto, l.teton, l.medida), kT = 'T|' + norm(l.producto) + '|' + tet(l.teton), kP = 'P|' + norm(l.producto);
+    var lm = { lote: l.lote, maq: maq, tramo: tramo, trans: trans, pend: Number(l.pend) || 0, kM: kM, kT: kT, kP: kP };
+    [[kM, { producto: l.producto, teton: tet(l.teton), medida: l.medida }], [kT, { producto: l.producto, teton: tet(l.teton), medida: '' }],
+     [kP, { producto: l.producto, teton: '', medida: '' }]].forEach(function(x){
+      var g = grupo(x[0], x[1]);   // (mismo lote en los 3 niveles: medida, producto+tetón, producto)
+      TRAMOS.forEach(function(t){ Array.prototype.push.apply(g.obs[t], obs[t]); });
+      if (tramo === 'fin') g.term++; else g.curso++;
+      g.lotes.push(lm);
+    });
+    LM[l.lote + '|' + kM] = lm;
+  });
+  Object.keys(G).forEach(function(k){ var g = G[k]; g.K = {}; TRAMOS.forEach(function(t){ g.K[t] = km(g.obs[t]); }); });
+  (P.rotacion || []).forEach(function(r){ var k = clave(r.producto, r.teton, r.medida); ROT[k] = (ROT[k] || 0) + (Number(r.salidas_120d) || 0); });
+  PF = { G: G, LM: LM, ROT: ROT };
+}
+// Un tramo, mezclando la medida con su respaldo. { d } en días, o { mas } si la historia no llega tan lejos (es "por lo menos").
+function est(kM, kT, kP, t, q, desde){
+  desde = desde || 0;
+  var gM = PF.G[kM], gR = (PF.G[kT] && PF.G[kT].K[t].nEv >= K_RESPALDO) ? PF.G[kT] : PF.G[kP];
+  var vM = gM ? cuantil(gM.K[t], q, desde) : null, vR = gR ? cuantil(gR.K[t], q, desde) : null;
+  var nM = gM ? gM.K[t].nEv : 0, peso = nM / (nM + K_RESPALDO);
+  if (vM == null && vR == null) return { mas: Math.max(desde, gM ? gM.K[t].maxT : 0, gR ? gR.K[t].maxT : 0), n: nM };
+  var cota = false;                    // cota = el respaldo es "por lo menos" (la historia no llega tan lejos): el resultado también
+  if (vR == null) { if (!gR) return { d: vM, n: nM }; vR = Math.max(desde, gR.K[t].maxT); cota = true; }
+  if (vM == null || nM === 0) return { d: vR, n: nM, respaldo: true, cota: cota };
+  return { d: peso * vM + (1 - peso) * vR, n: nM, cota: cota };
+}
+// Días que le faltan a un lote según su tramo actual. conEspera = false -> "si se lo controla apenas llega"
+function resto(lm, q, conEspera){
+  var r = 0, mas = false;
+  function sumar(t, desde){ var v = est(lm.kM, lm.kT, lm.kP, t, q, desde); if (v.d == null) { mas = true; r += Math.max(0, v.mas - desde); } else { if (v.cota) mas = true; r += v.d - desde; } }
+  if (lm.tramo === 'a') { sumar('a', lm.trans); if (conEspera) sumar('e', 0); sumar('c', 0); }
+  else if (lm.tramo === 'e') { if (conEspera) sumar('e', lm.trans); sumar('c', 0); }
+  else if (lm.tramo === 'c') sumar('c', lm.trans);
+  return { d: r, mas: mas };
+}
+// Umbral de "fuera de lo normal": el 90% de los lotes; si la historia no llega a eso (muchos siguen esperando), el caso más largo que sí terminó
+function p90De(kM, kT, kP, t){
+  var x = est(kM, kT, kP, t, 0.9, 0); if (x.d != null) return x.d;
+  var g = PF.G[kM] && PF.G[kM].K[t].nEv >= K_RESPALDO ? PF.G[kM] : (PF.G[kT] || PF.G[kP]);
+  return g && g.K[t].nEv ? g.K[t].maxEv : null;
+}
+function histLote(L){
+  if (!PF || L.testigo) return null;
+  var lm = PF.LM[L.lote + '|' + L.clave];
+  if (!lm || lm.tramo === 'fin') return null;
+  var hoy = new Date(), h = aHabil(hoy);
+  function fecha(x){ var f = aHabil(sumarDias(hoy, x.d)); return f < h ? h : f; }
+  var a = resto(lm, 0.5, true), b = resto(lm, 0.8, true), s = resto(lm, 0.5, false);
+  var p90 = p90De(lm.kM, lm.kT, lm.kP, lm.tramo), g = PF.G[lm.kM], f50 = fecha(a), f80 = fecha(b);
+  if (f80 < f50) f80 = f50;
+  return { lm: lm, f50: f50, f80: f80, fSin: lm.tramo !== 'c' ? fecha(s) : null, mas50: a.mas, mas80: b.mas, masSin: s.mas,
+           n: g ? g.term + g.curso : 0, atipico: p90 != null && lm.trans > p90, p90: p90 };
+}
+function celdaHist(L){
+  var h = histLote(L);
+  if (!h) return '<span class="mut">sin registro de salida de máquina</span>';
+  var t = '<b>' + fLarga(h.f50) + (h.mas50 ? ' o más' : '') + '</b> – ' + fLarga(h.f80) + (h.mas80 ? ' o más' : '');
+  if (h.fSin && h.lm.tramo !== 'c') t += '<br><span class="mut">si se lo controla apenas llega:</span> ' + fLarga(h.fSin) + (h.masSin ? ' o más' : '');
+  t += '<br><span class="mut">' + NOM_TRAMO[h.lm.tramo] + ' hace ' + Math.round(h.lm.trans) + ' d · ' + h.n + ' lotes de la medida</span>';
+  if (h.atipico) t += '<br><span class="pill nar" title="En este tramo ya lleva más que el 90% de los lotes de esa medida (' + Math.round(h.p90) + ' días)">fuera de lo normal</span>';
+  return t;
+}
+// Corrección por lo que se viene errando (solo con 5 lotes evaluados o más de ese producto)
+function sesgoDe(p){
+  var E = (D.evaluacion && D.evaluacion.por_producto) || {}, e = E[p];
+  return e && e.lotes_sim >= 5 && e.sesgo_sim != null ? Number(e.sesgo_sim) : null;
+}
+function celdaCorregida(L){
+  var s = sesgoDe(L.producto);
+  if (s == null || Math.abs(s) < 2) return '';
+  var f = aHabil(sumarDias(L.ultimo, s));
+  return '<br><span class="mut" title="En los últimos lotes de este producto la simulación erró en promedio ' + (s > 0 ? '+' : '') + s + ' días">corregido por el error de los últimos lotes: <b>' + fLarga(f) + '</b></span>';
+}
+function renderPerfil(){
+  if (!PF) return;
+  var q = norm($('pfBuscar').value), filas = [];
+  Object.keys(PF.G).forEach(function(k){
+    var g = PF.G[k], i = g.info;
+    if (k.indexOf('P|') === 0) return;
+    if (q && norm(i.producto + ' ' + i.medida).indexOf(q) < 0) return;
+    var esT = k.indexOf('T|') === 0, kT = 'T|' + norm(i.producto) + '|' + i.teton, kP = 'P|' + norm(i.producto);
+    function v(t, qq){ return esT ? (function(x){ return x == null ? { mas: g.K[t].maxT } : { d: x }; })(cuantil(g.K[t], qq, 0)) : est(k, kT, kP, t, qq, 0); }
+    var f = { esT: esT, i: i, g: g, a: v('a', .5), e: v('e', .5), e8: v('e', .8), c: v('c', .5), rot: esT ? null : (PF.ROT[k] || 0) };
+    f.raros = g.lotes.filter(function(l){ if (l.tramo === 'fin') return false; var p = esT ? (cuantil(g.K[l.tramo], .9, 0) != null ? cuantil(g.K[l.tramo], .9, 0) : (g.K[l.tramo].nEv ? g.K[l.tramo].maxEv : null)) : p90De(k, kT, kP, l.tramo); return p != null && l.trans > p; }).length;
+    filas.push(f);
+  });
+  filas.sort(function(x, y){ return norm(x.i.producto).localeCompare(norm(y.i.producto)) || x.i.teton.localeCompare(y.i.teton) || (y.esT - x.esT) || (y.rot || 0) - (x.rot || 0); });
+  function dd(x){ return x.d != null ? (x.cota ? '<span class="mut">+</span>' : '') + Math.round(x.d) + (x.respaldo ? '<span class="mut">*</span>' : '') : '<span class="mut">+' + Math.round(x.mas || 0) + '</span>'; }
+  function suma(xs){ var t = 0, m = false; xs.forEach(function(x){ if (x.d != null) { t += x.d; if (x.cota) m = true; } else { m = true; t += x.mas || 0; } }); return (m ? '<span class="mut">+</span>' : '') + Math.round(t); }
+  if (!filas.length) { $('pfLista').innerHTML = '<p class="mut">No hay lotes con salida de máquina para mostrar.</p>'; return; }
+  $('pfLista').innerHTML = '<table><thead><tr><th>Producto</th><th>Tetón</th><th>Medida</th><th class="r">Lotes terminados</th><th class="r">En curso</th>' +
+    '<th class="r">Máquina → Control</th><th class="r">Espera en Control<br>típica · con margen</th><th class="r">En Control → primeras en Sala Blanca</th>' +
+    '<th class="r">Total sin la espera</th><th class="r">Total con la espera típica</th><th class="r">Salidas a envasado (120 d)</th><th class="r">En curso fuera de lo normal</th></tr></thead><tbody>' +
+    filas.map(function(f){
+      var st = f.esT ? ' style="background:#f1f5f9;font-weight:700"' : '';
+      return '<tr' + st + '><td>' + esc(f.i.producto) + '</td><td>' + esc(f.i.teton) + '</td><td>' + (f.esT ? 'Todas las medidas' : esc(f.i.medida)) + '</td>' +
+        '<td class="r">' + f.g.term + '</td><td class="r">' + f.g.curso + '</td>' +
+        '<td class="r">' + dd(f.a) + '</td><td class="r">' + dd(f.e) + ' · ' + dd(f.e8) + '</td><td class="r">' + dd(f.c) + '</td>' +
+        '<td class="r"><b>' + suma([f.a, f.c]) + '</b></td><td class="r">' + suma([f.a, f.e, f.c]) + '</td>' +
+        '<td class="r">' + (f.esT ? '' : n0(f.rot)) + '</td>' +
+        '<td class="r">' + (f.raros ? '<span class="pill nar">' + f.raros + '</span>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table><p class="mut">Días corridos. "+N" = la historia todavía no alcanza: hay lotes que ya llevan N días y no terminaron ese tramo, así que es por lo menos eso. ' +
+    '* = la medida no tiene lotes propios que hayan terminado ese tramo: se usa el producto.</p>';
+}
+function renderEval(){
+  var E = D.evaluacion || {}, P = E.por_producto || {}, ks = Object.keys(P).filter(function(k){ return k !== '*' && P[k].lotes > 0; });
+  if (!ks.length) {
+    $('evalBox').innerHTML = E.desde ? 'Se guarda lo que predice esta pantalla desde el <b>' + fCorta(E.desde) + '</b> (' + n0(E.fotos_guardadas) + ' predicciones). ' +
+      'Todavía no llegaron a Sala Blanca piezas de los lotes que se predijeron. Cuando lleguen, acá se va a ver cuánto erró cada método, y la fecha de "Listo para envasar" se corrige sola con ese error (con 5 lotes completos o más por producto).'
+      : 'A partir de hoy se guarda lo que predice esta pantalla para cada lote. Cuando esos lotes lleguen a Sala Blanca se compara con lo real y la simulación se corrige sola.';
+    return;
+  }
+  function v(x, s){ return x == null ? '—' : (s && x > 0 ? '+' : '') + x + ' d'; }
+  $('evalBox').innerHTML = '<p class="mut" style="margin:0 0 6px">Lo que se predijo para cada lote cada día desde el ' + fCorta(E.desde) + ', comparado con lo que pasó. ' +
+    '<b>Error típico</b> = cuántos días se erra normalmente (mediana). <b>Sesgo</b> = positivo si llegó más tarde de lo predicho (el modelo fue optimista). ' +
+    'Con 5 lotes completos o más de un producto, la fecha "Listo para envasar" se corrige sola con su sesgo.</p>' +
+    '<table><thead><tr><th>Producto</th><th class="r">Lotes evaluados</th><th class="r">Primeras piezas: simulación</th><th class="r">Primeras piezas: historia</th>' +
+    '<th class="r">Llegó dentro del "con margen"</th><th class="r">Lote completo: simulación</th></tr></thead><tbody>' +
+    ks.concat(P['*'] && P['*'].lotes ? ['*'] : []).map(function(k){ var e = P[k];
+      function par(err, ses){ return err == null ? '—' : v(err) + ' <span class="mut">(sesgo ' + v(ses, 1) + ')</span>'; }
+      return '<tr' + (k === '*' ? ' style="font-weight:700;background:#f1f5f9"' : '') + '><td>' + (k === '*' ? 'Todos' : esc(k)) + '</td><td class="r">' + e.lotes + '</td>' +
+        '<td class="r">' + par(e.error_simp, e.sesgo_simp) + '</td><td class="r">' + par(e.error_hist, e.sesgo_hist) + '</td>' +
+        '<td class="r">' + (e.acierto_p80 == null ? '—' : pct(e.acierto_p80)) + '</td>' +
+        '<td class="r">' + par(e.error_sim, e.sesgo_sim) + (e.lotes_sim ? ' <span class="mut">· ' + e.lotes_sim + ' lotes</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table>';
+}
+// Foto del día: se guarda solo con la configuración por defecto, para que las predicciones sean comparables entre días
+function guardarFoto(){
+  if (!SIM || $('selOrden').value !== 'stock' || !$('conInicial').checked || String($('selDias').value) !== '60') return;
+  var filas = [];
+  Object.keys(SIM.lotes).forEach(function(k){
+    var L = SIM.lotes[k], pend = L.total - (L.etapas.sala || 0);
+    if (pend <= 0) return;
+    var et = '', mx = -1; Object.keys(L.etapas).forEach(function(e){ if (e !== 'sala' && L.etapas[e] > mx) { mx = L.etapas[e]; et = e.replace(/_t$/, ''); } });
+    var h = histLote(L);
+    filas.push({ producto: L.producto, teton: L.teton, medida: L.medida, lote: L.lote, etapa: NOM[et] || et, piezas_pend: Math.round(pend),
+                 pred_sim: L.completo && L.ultimo ? iso(L.ultimo) : '', pred_sim_primera: !L.etapas.sala && L.primero ? iso(L.primero) : '', pred_hist_p50: h && h.f50 ? iso(h.f50) : '', pred_hist_p80: h && h.f80 ? iso(h.f80) : '' });
+  });
+  if (!filas.length) return;
+  rpc('pred_guardar', { p_filas: filas }).catch(function(e){ console.warn('No se pudo guardar la foto de la predicción', e); });
+}
+
 /* ============================================================================ CARGA */
 function cargar(){
   $('gen').textContent = 'Cargando datos…';
@@ -387,13 +603,15 @@ function cargar(){
   rpc('prediccion_datos', { p_dias: d }).then(function(r){
     D = r || {};
     FERIADOS = {}; (D.feriados || []).forEach(function(f){ FERIADOS[String(f).slice(0, 10)] = true; });
+    prepararPerfil();
     SIM = simular();
     $('gen').textContent = 'Datos al ' + new Date(D.generado).toLocaleString('es-AR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) +
       ' · capacidad medida en los últimos ' + d + ' días. Es una estimación: cambia si se agrega gente, se priorizan lotes o hay paradas.';
     var T = D.tiempos || {};
     $('tTiempos').innerHTML = '<br>Ritmo usado (piezas por día hábil): ' + ETAPAS.map(function(e){ return NOM[e] + ' ' + n0(capDe(e, true)); }).join(' · ') + '.';
     var sel = $('etaEtapa'); sel.innerHTML = '<option value="">Todas las etapas</option>' + ETAPAS.concat(['sala']).map(function(e){ return '<option value="' + e + '">' + NOM[e] + '</option>'; }).join('');
-    prepararCalc(); renderEta(); renderCarga(); renderQuiebre(); renderRend(); renderCotas();
+    prepararCalc(); renderEta(); renderCarga(); renderQuiebre(); renderRend(); renderCotas(); renderPerfil(); renderEval();
+    guardarFoto();
   }).catch(function(e){ $('gen').innerHTML = '<span style="color:#b91c1c">No se pudo cargar: ' + esc(e.message) + '</span>'; });
 }
 
@@ -412,29 +630,32 @@ function renderEta(){
   function fin(L){ return L.completo && L.ultimo ? L.ultimo.getTime() : 9e15; }
   lista.sort(function(a, b){ return fin(a) - fin(b) || (a.primero ? a.primero.getTime() : 9e15) - (b.primero ? b.primero.getTime() : 9e15); });
   var en7 = SIM.dias[5], en20 = SIM.dias[20];
-  var k7 = 0, k20 = 0, est = 0, pz = 0;
+  var k7 = 0, k20 = 0, est = 0, pz = 0, raros = 0;
   lista.forEach(function(L){ pz += L.total - (L.etapas.sala || 0); if (L.estancado.length) est++;
+    var hh = histLote(L); if (hh && hh.atipico && L.total - (L.etapas.sala || 0) > 0) raros++;
     if (L.completo && L.ultimo && L.ultimo <= en7) k7++; else if (L.completo && L.ultimo && L.ultimo <= en20) k20++; });
   $('etaKpis').innerHTML =
     kpi('Lotes en proceso', lista.length, n0(pz) + ' piezas (implantes)') +
     kpi('Listos en 1 semana', k7, 'todo el lote en Sala Blanca') +
     kpi('Listos en 2 a 4 semanas', k20, '') +
-    kpi('Con piezas estancadas', est, 'paradas mucho más que lo normal');
+    kpi('Con piezas estancadas', est, 'paradas mucho más que lo normal') +
+    kpi('Fuera de lo normal para su medida', raros, 'llevan más que el 90% de los lotes de esa medida');
   if (!lista.length) { $('etaLista').innerHTML = '<p class="mut">No hay lotes para mostrar.</p>'; return; }
   $('etaLista').innerHTML = '<table><thead><tr><th>Lote</th><th>Producto</th><th>Tetón</th><th>Medida</th><th>Dónde está hoy</th><th class="r">Piezas en proceso</th>' +
-    '<th>Primeras en Sala Blanca</th><th>Listo para envasar</th><th>Si se lo prioriza</th></tr></thead><tbody>' +
+    '<th>Primeras en Sala Blanca</th><th>Listo para envasar</th><th>Si se lo prioriza</th><th>Primeras en Sala Blanca según la historia de la medida</th></tr></thead><tbody>' +
     lista.map(function(L){
       var donde = Object.keys(L.etapas).map(function(e){ var t = /_t$/.test(e), b = e.replace(/_t$/, '');
         return (t ? '<b>En ' + NOM[b] + ' (ahora)</b> ' : NOM[b] + ' ') + n0(L.etapas[e]); }).join(' · ');
       var pend = L.total - (L.etapas.sala || 0);
       var listo = pend <= 0 ? '<span class="pill verde">Ya está en Sala Blanca</span>' :
-        (L.completo && L.ultimo ? '<b>' + fLarga(L.ultimo) + '</b> <span class="mut">(' + habilesHasta(L.ultimo) + ' días háb.)</span>' : '<span class="mut">más de 1 año al ritmo actual</span>') +
+        (L.completo && L.ultimo ? '<b>' + fLarga(L.ultimo) + '</b> <span class="mut">(' + habilesHasta(L.ultimo) + ' días háb.)</span>' + celdaCorregida(L) : '<span class="mut">más de 1 año al ritmo actual</span>') +
         (L.estancado.length ? '<br><span class="pill nar" title="Se lo pone al final de la cola de ese sector">estancado</span> <span class="mut">' + esc(L.estancado.join(' · ')) + '</span>' : '');
       var prim = L.etapas.sala ? 'Ya hay ' + n0(L.etapas.sala) : (L.primero ? fLarga(L.primero) : '—');
       return '<tr><td><b>' + esc(L.lote) + '</b></td><td>' + esc(L.producto) + '</td><td>' + esc(L.teton) + '</td><td>' + esc(L.medida) + '</td>' +
         '<td>' + donde + '</td><td class="r">' + n0(pend) + '</td>' +
         '<td>' + prim + '</td><td>' + listo + '</td>' +
-        '<td>' + (pend > 0 && L.rapido ? fLarga(L.rapido) + ' <span class="mut">(' + habilesHasta(L.rapido) + ' d)</span>' : '') + '</td></tr>';
+        '<td>' + (pend > 0 && L.rapido ? fLarga(L.rapido) + ' <span class="mut">(' + habilesHasta(L.rapido) + ' d)</span>' : '') + '</td>' +
+        '<td>' + (pend > 0 ? celdaHist(L) : '') + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
 function habilesHasta(f){ var n = 0, d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + 1); while (d <= f && n < 999) { if (habil(d)) n++; d.setDate(d.getDate() + 1); } return n; }
