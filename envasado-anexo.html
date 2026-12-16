@@ -269,7 +269,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         <fieldset>
           <legend>Documentos a compilar en el PDF final</legend>
           <label>Hoja de rotulado escaneada y otros documentos (podés elegir varios):</label>
-          <input type="file" id="archivosAdicionales" multiple accept="application/pdf,image/*">
+          <input type="file" id="archivosAdicionales" multiple accept="application/pdf,image/*" onchange="adjuntosAlElegir_()">
         </fieldset>
 
         <button type="button" class="enviar" id="btnEnviarRegistro" onclick="finalizarRegistro()">Generar Registro Histórico</button>
@@ -502,20 +502,58 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         }
       }
 
+      // 16/12/2026: los adjuntos se leen APENAS se eligen y quedan guardados en memoria.
+      // Antes se leían recién al tocar "Generar": si en el medio el archivo se movía, se volvía a
+      // guardar o era de OneDrive/Drive sin descargar, el navegador ya no podía leerlo y salía
+      // "Error leyendo los archivos: [object ProgressEvent]".
+      var ADJUNTOS_LEIDOS_ = null;      // [{nombre, tipo, base64}] de la última selección
+      var ADJUNTOS_PROMESA_ = null;
+
+      function leerUnArchivo_(file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () {
+            resolve({ nombre: file.name, tipo: file.type || 'application/octet-stream', base64: String(reader.result).split(',')[1] || '' });
+          };
+          reader.onerror = function () {
+            var e = reader.error;
+            reject(new Error('No se pudo leer "' + file.name + '"' + (e && e.name ? ' (' + e.name + ')' : '') +
+              '. Si está en OneDrive o Google Drive, descargalo a la PC; si lo cambiaste o lo moviste, volvé a elegirlo.'));
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
       function leerArchivosComoBase64(fileList) {
         var promesas = [];
-        for (var i = 0; i < fileList.length; i++) {
-          promesas.push(new Promise(function (resolve, reject) {
-            var file = fileList[i];
-            var reader = new FileReader();
-            reader.onload = function () {
-              resolve({ nombre: file.name, tipo: file.type || 'application/octet-stream', base64: reader.result.split(',')[1] });
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          }));
-        }
+        for (var i = 0; i < fileList.length; i++) promesas.push(leerUnArchivo_(fileList[i]));
         return Promise.all(promesas);
+      }
+
+      function adjuntosAlElegir_() {
+        var input = document.getElementById('archivosAdicionales');
+        var msg = document.getElementById('mensajeHistorico');
+        ADJUNTOS_LEIDOS_ = null;
+        if (!input.files || !input.files.length) { ADJUNTOS_PROMESA_ = null; return; }
+        var cant = input.files.length;
+        ADJUNTOS_PROMESA_ = leerArchivosComoBase64(input.files).then(function (arr) {
+          ADJUNTOS_LEIDOS_ = arr;
+          if (msg) { msg.style.color = '#333'; msg.innerText = cant + ' archivo(s) adjunto(s) listos.'; }
+          return arr;
+        }).catch(function (err) {
+          ADJUNTOS_PROMESA_ = null;
+          input.value = '';
+          if (msg) { msg.style.color = 'red'; msg.innerText = 'Error leyendo los archivos: ' + (err && err.message ? err.message : err); }
+          throw err;
+        });
+        ADJUNTOS_PROMESA_.catch(function () {});
+      }
+
+      // Devuelve los adjuntos ya leídos (o los lee ahora si todavía no terminó)
+      function adjuntosParaEnviar_() {
+        if (ADJUNTOS_LEIDOS_) return Promise.resolve(ADJUNTOS_LEIDOS_);
+        if (ADJUNTOS_PROMESA_) return ADJUNTOS_PROMESA_;
+        return leerArchivosComoBase64(document.getElementById('archivosAdicionales').files);
       }
 
       // { blister:{medida,ref}, packaging:{...}, paciente:{...} } de un grupo de selects
@@ -562,7 +600,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         msg.innerText = "Leyendo archivos adjuntos...";
         var archivosInput = document.getElementById('archivosAdicionales');
 
-        leerArchivosComoBase64(archivosInput.files).then(function (archivosAdicionales) {
+        adjuntosParaEnviar_().then(function (archivosAdicionales) {
           var datos = {
             claveAnexo: item.clave,
             operadorEnvasado: document.getElementById('operadorEnvasado').value,
@@ -606,7 +644,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
             .withFailureHandler(function (err) { msg.style.color = "red"; msg.innerText = "Error: " + err.message; btn.disabled = false; })
             .generarRegistroHistorico(datos);
         }).catch(function (err) {
-          msg.style.color = "red"; msg.innerText = "Error leyendo los archivos: " + err; btn.disabled = false;
+          msg.style.color = "red"; msg.innerText = "Error leyendo los archivos: " + (err && err.message ? err.message : err); btn.disabled = false;
         });
       }
 
