@@ -76,6 +76,15 @@
   #login button { width:100%; }
   .hidden { display:none !important; }
   .row-sel { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+  /* 18/12/2026: detalle al hacer clic en un gráfico */
+  .clic { cursor:pointer; }
+  .det-fondo { position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:30; display:flex; align-items:flex-start; justify-content:center; padding:40px 12px; overflow:auto; }
+  .det { background:var(--surface-1); border:1px solid var(--border); border-radius:12px; width:min(1100px,100%); padding:16px 18px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  .det-cab { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:8px; }
+  .det-cab button { font-size:18px; line-height:1; padding:4px 10px; }
+  .det .tblwrap { max-height:65vh; }
+  .det tfoot td { font-weight:700; border-top:1px solid var(--border); }
+  .hint-clic { color:var(--text-muted); font-size:12px; margin:-6px 0 8px; }
 </style>
 </head>
 <body>
@@ -124,6 +133,7 @@
   </div>
 </div>
 <div class="tip" id="tip"></div>
+<div class="det-fondo hidden" id="detFondo"><div class="det" role="dialog" aria-modal="true"><div class="det-cab"><div><p class="title" id="detTit"></p><p class="desc" id="detSub" style="margin:0"></p></div><button id="detX" aria-label="Cerrar">✕</button></div><div id="detTabla"></div></div></div>
 
 <script>
 /* ============================================================
@@ -277,6 +287,7 @@ function chLinea(host, data, opts={}){
     const html=`<b>${esc(p.label)}</b><br><span class="k">${esc(opts.name||'Valor')}:</span> ${p.v==null?(opts.sinDato||'sin datos'):fmt(p.v,dec)+(suf==='%'?'%':suf)}`
       +(prom!=null&&p.v!=null?`<br><span class="k">${p.v>=prom?'Arriba':'Abajo'} del promedio (${fmt(prom,dec)}${suf==='%'?'%':suf})</span>`:'')+(opts.tipExtra?opts.tipExtra(p.d):'');
     bindTip(hit, html);
+    if(opts.onClick && p.v!=null) bindClic(hit, ()=>opts.onClick(p.d));
     const on=()=>{ guia.setAttribute('x1',x); guia.setAttribute('x2',x); guia.setAttribute('visibility','visible'); if(p.v!=null){ dot.setAttribute('cx',x); dot.setAttribute('cy',Y(p.v)); dot.setAttribute('visibility','visible'); } else dot.setAttribute('visibility','hidden'); };
     const off=()=>{ guia.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); };
     hit.addEventListener('mousemove',on); hit.addEventListener('mouseleave',off); hit.addEventListener('touchstart',on,{passive:true});
@@ -316,6 +327,7 @@ function chLineas_(host, data, opts){
     const x=X(i), w=data.length>1?step:iw;
     const hit=el('rect',{x:x-w/2,y:m.t,width:w,height:ih,fill:'transparent'},svg);
     const vacio=d.values.every(v=>v==null);
+    if(opts.onClick && !vacio) bindClic(hit, ()=>opts.onClick(d));
     bindTip(hit, `<b>${esc(d.label)}</b>`+(vacio?`<br><span class="k">${esc(opts.sinDato||'sin datos')}</span>`:names.map((n,s)=>`<br><span class="k">${esc(n)}:</span> ${d.values[s]==null?'—':fmt(d.values[s],dec)}`).join('')));
     hit.addEventListener('mousemove',()=>{ guia.setAttribute('x1',x); guia.setAttribute('x2',x); guia.setAttribute('visibility','visible'); });
     hit.addEventListener('mouseleave',()=>guia.setAttribute('visibility','hidden'));
@@ -324,15 +336,17 @@ function chLineas_(host, data, opts){
 
 /* 18/12/2026 — "Por día" en dos gráficos: lo producido (línea + promedio) y el % de rechazo de cada día (línea + promedio).
    rows -> porBucket con [ok, rechazo]. nombreOk = 'Producidas' / 'Controladas' / ... ; pctSobre='total' (rech/(ok+rech)) o 'ok' (rech/ok) */
-function porDia(hostOk, hostPct, buckets, nombreOk, pctSobre){
+function porDia(hostOk, hostPct, buckets, nombreOk, pctSobre, det){
   // los días sin nada (fines de semana, feriados) quedan sin punto y no bajan el promedio (igual que "Promedio diario")
   chLinea(hostOk, buckets.map(b=>({label:b.label, values:[b.values[0]>0||b.values[1]>0?b.values[0]:null], b})), {name:nombreOk, avg:true, sinDato:'sin producción',
-    tipExtra:d=>`<br><span class="k">Rechazadas:</span> ${fmt(d.b.values[1])}`});
+    tipExtra:d=>`<br><span class="k">Rechazadas:</span> ${fmt(d.b.values[1])}`,
+    onClick: det ? d=>{ const rr=delBucket(det.rows,det.fecha,d.b.key).filter(r=>num(det.ok(r))>0); verDetalle(nombreOk+' — '+d.b.label, null, rr, det.cols); } : null});
   const pDia = b => { const ok=b.values[0], re=b.values[1], den=pctSobre==='ok'?ok:ok+re; return den>0?re/den*100:null; };
   const totOk=buckets.reduce((a,b)=>a+b.values[0],0), totRe=buckets.reduce((a,b)=>a+b.values[1],0);
   const promP = pctSobre==='ok' ? pct(totRe,totOk) : pct(totRe,totOk+totRe);   // promedio ponderado del período
   chLinea(hostPct, buckets.map(b=>({label:b.label, values:[pDia(b)], b})), {name:'% de rechazo', color:'var(--series-2)', dec:1, suf:'%', h:170, avg:true, avgValue:promP, sinDato:'sin producción',
-    tipExtra:d=>`<br><span class="k">${esc(nombreOk)}:</span> ${fmt(d.b.values[0])}<br><span class="k">Rechazadas:</span> ${fmt(d.b.values[1])}`});
+    tipExtra:d=>`<br><span class="k">${esc(nombreOk)}:</span> ${fmt(d.b.values[0])}<br><span class="k">Rechazadas:</span> ${fmt(d.b.values[1])}`,
+    onClick: det ? d=>{ const rr=delBucket(det.rows,det.fecha,d.b.key).filter(r=>num(det.rech(r))>0); verDetalle('Rechazadas — '+d.b.label, null, rr, det.cols); } : null});
 }
 
 /* Barras horizontales: rows=[{label,value,tip}]
@@ -359,6 +373,7 @@ function chBarrasH(host, rows, opts={}){
     t.textContent=fmt(r.value,opts.dec||0)+sufV;
     if(opts.share && total>0){ const s2=el('tspan',{style:'fill:var(--text-secondary);font-weight:400'},t); s2.textContent='  '+fmt(pct(r.value,total),0)+'%'; }
     const hit=el('rect',{x:0,y,width:W,height:rowH,fill:'transparent'},svg);
+    if(opts.det && r.rows) bindClic(hit, ()=>{ const rr=opts.det.filtro?r.rows.filter(opts.det.filtro):r.rows; verDetalle((opts.det.titulo||'')+r.label, opts.det.sub?opts.det.sub(rr):null, rr, opts.det.cols); });
     bindTip(hit, `<b>${esc(r.label)}</b>`+(r.tip||`<br>${fmt(r.value,opts.dec||0)}${sufV}`)
       +(opts.share&&total>0?`<br><span class="k">Del total:</span> ${fmt(pct(r.value,total),1)}%`:'')
       +(opts.ref?`<br><span class="k">${arriba?'Arriba':'Abajo'} del ${esc(opts.ref.name||'promedio').toLowerCase()} (${fmt(opts.ref.value,opts.dec||0)}${sufV})</span>`:''));
@@ -384,6 +399,35 @@ function tabla(host, cols, rows){
 }
 const heatPct = p => p==null?'':p>=4?'var(--heat-3)':p>=2?'var(--heat-2)':p>0?'var(--heat-1)':'';
 
+/* ---------- 18/12/2026: DETALLE al hacer clic en un punto o barra ----------
+   Muestra los registros que hay detrás (lote, producto, medida, responsable, cantidades) con el total abajo. */
+const COLS_MOV = [{t:'Fecha',k:r=>ddmm(r.dia)},{t:'Etapa',k:r=>r._etapa||etapaDe(r)},{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Responsable',k:'responsable'},{t:'Producidas',k:'buenas',n:1,tot:1},{t:'Rechazadas',k:'rechazo',n:1,tot:1}];
+const COLS_QC  = [{t:'Fecha',k:r=>ddmm(r.fecha)},{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Responsable',k:'responsable'},{t:'Controladas',k:'cantidad',n:1,tot:1},{t:'Rechazadas',k:'rechazadas',n:1,tot:1}];
+const COLS_WIP = [{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Etapa',k:'etapa'},{t:'Desde',k:r=>ddmm(r.desde)},{t:'Días',k:'dias',n:1},{t:'Piezas',k:'cantidad',n:1,tot:1}];
+function verDetalle(titulo, sub, rows, cols){
+  hideTip();
+  $('detTit').textContent = titulo; $('detSub').textContent = sub || (rows.length+' registro'+(rows.length===1?'':'s'));
+  if(!rows.length){ $('detTabla').innerHTML='<div class="empty">No hay registros</div>'; }
+  else {
+    const f = r => String(r.dia||r.fecha||r.desde||'');
+    rows = rows.slice().sort((a,b)=> f(b)<f(a)?-1:f(b)>f(a)?1:String(a.lote||'').localeCompare(String(b.lote||'')));
+    tabla($('detTabla'), cols, rows);
+    if(cols.some(c=>c.tot)){
+      const tf='<tfoot><tr>'+cols.map((c,i)=>{ if(c.tot) return `<td class="n">${fmt(rows.reduce((a,r)=>a+num(typeof c.k==='function'?c.k(r):r[c.k]),0))}</td>`; return `<td>${i===0?'Total':''}</td>`; }).join('')+'</tr></tfoot>';
+      $('detTabla').querySelector('table').insertAdjacentHTML('beforeend', tf);
+    }
+  }
+  $('detFondo').classList.remove('hidden');
+}
+function cerrarDetalle(){ $('detFondo').classList.add('hidden'); }
+$('detX').addEventListener('click', cerrarDetalle);
+$('detFondo').addEventListener('click', ev=>{ if(ev.target.id==='detFondo') cerrarDetalle(); });
+document.addEventListener('keydown', ev=>{ if(ev.key==='Escape') cerrarDetalle(); });
+/* clic en un elemento del gráfico -> detalle */
+function bindClic(node, fn){ if(!fn) return; node.classList.add('clic'); node.addEventListener('click', ev=>{ ev.stopPropagation(); fn(); }); }
+/* Los registros de un día/semana del gráfico (mismo agrupado que porBucket) */
+const delBucket = (rows, fechaFn, key) => rows.filter(r=>bucketDe(fechaFn(r))===key);
+
 /* ---------- layout helpers ---------- */
 function kpis(items){ return '<div class="grid">'+items.map(([l,v])=>`<div class="card c3"><div class="kpi-lab">${esc(l)}</div><div class="kpi-val">${v}</div></div>`).join('')+'</div>'; }
 function card(id, cls, title, desc){ return `<div class="card ${cls}"><p class="title">${esc(title)}</p>${desc?`<p class="desc">${esc(desc)}</p>`:''}<div id="${id}"></div></div>`; }
@@ -393,6 +437,12 @@ function grid(...cards){ return '<div class="grid">'+cards.join('')+'</div>'; }
 const refPct = (rows,okFn,rechFn,sobre) => { const o=sum(rows,okFn), r=sum(rows,rechFn); const v=sobre==='ok'?pct(r,o):pct(r,o+r); return v>0?{value:v,name:'Promedio'}:null; };
 const optPct = ref => ({color:'var(--series-2)',dec:1,suf:'%',ref,resaltar:!!ref});
 
+/* 18/12/2026: opciones de detalle para barras */
+const detMov = (titulo, soloRech) => ({titulo, cols:COLS_MOV, filtro: soloRech ? (r=>num(r.rechazo)>0) : (r=>num(r.buenas)>0||num(r.rechazo)>0)});
+const detQC  = (titulo, soloRech) => ({titulo, cols:COLS_QC, filtro: soloRech ? (r=>num(r.rechazadas)>0) : null});
+const detWip = titulo => ({titulo, cols:COLS_WIP});
+const HINT = '<p class="hint-clic">Tocá un punto o una barra para ver qué lotes hay detrás.</p>';
+
 /* Ranking genérico por una clave */
 function ranking(rows, keyFn, valFn){
   const m=groupBy(rows,keyFn);
@@ -401,7 +451,7 @@ function ranking(rows, keyFn, valFn){
 function rankingPctRechazo(rows, keyFn, okFn, rechFn, minTotal=1){
   const m=groupBy(rows,keyFn);
   return [...m.entries()].map(([k,a])=>{ const ok=sum(a,okFn), r=sum(a,rechFn), t=ok+r;
-    return {label:k||'—', value:pct(r,t)||0, ok, r, t, tip:`<br><span class="k">Total:</span> ${fmt(t)}<br><span class="k">Rechazadas:</span> ${fmt(r)}<br><span class="k">% rechazo:</span> ${fmt(pct(r,t),1)}%`}; })
+    return {label:k||'—', value:pct(r,t)||0, ok, r, t, rows:a, tip:`<br><span class="k">Total:</span> ${fmt(t)}<br><span class="k">Rechazadas:</span> ${fmt(r)}<br><span class="k">% rechazo:</span> ${fmt(pct(r,t),1)}%`}; })
     .filter(x=>x.t>=minTotal).sort((a,b)=>b.value-a.value);
 }
 
@@ -434,7 +484,7 @@ function vGeneral(v){
   v.innerHTML = kpis([['Piezas producidas',fmt(fab)+'<div style="font-size:12.5px;font-weight:400;color:var(--text-secondary);letter-spacing:0">'+fmt(mecOk)+' de Mecanizado + '+fmt(ingT)+' ingresadas directo a Lavado Primario</div>'],
                       ['Piezas terminadas (envasadas en Sala Blanca)',fmt(term)],
                       ['Rechazadas en todas las etapas',fmt(re)+(fab>0?chico(fmt(pct(re,fab),1)+' % de lo producido'):'')],
-                      ['Stock hoy (esperando + en proceso)',fmt(sum(wip,r=>r.cantidad))]])
+                      ['Stock hoy (esperando + en proceso)',fmt(sum(wip,r=>r.cantidad))]]) + HINT
     + grid(card('g1','c12','Piezas producidas y terminadas por día','Producidas = salieron de Mecanizado o se ingresaron directo a Lavado Primario. Terminadas = envasadas en Sala Blanca. Cada pieza cuenta una sola vez.'))
     + grid(card('g1p','c12','Piezas rechazadas por día (todas las etapas)','Cada pieza rechazada cuenta una vez, en la etapa donde se rechazó. La línea punteada es el promedio de los días con producción.'))
     + grid(card('g2','c6','Trabajo de cada etapa','Piezas que terminaron cada etapa en el período. El mismo lote aparece en cada etapa por la que pasa, por eso estos números no se suman entre sí.'), card('g3','c6','% de rechazo por etapa','Rechazadas sobre (terminadas + rechazadas) en cada etapa. En naranja, las etapas arriba del promedio.'))
@@ -442,13 +492,19 @@ function vGeneral(v){
   const todo = mov.concat(ing.map(r=>({dia:r.dia, _ing:r.cantidad})));
   const bk = porBucket(todo,r=>r.dia,[r=>r._ing!=null?r._ing:(esMec(r)?r.buenas:0), r=>esEnv(r)?r.buenas:0, r=>r.rechazo||0]);
   const conProd = b => b.values[0]>0 || b.values[1]>0 || b.values[2]>0;
-  chLinea($('g1'), bk.map(b=>({label:b.label, values:conProd(b)?[b.values[0],b.values[1]]:[null,null]})), {names:['Producidas','Terminadas (Sala Blanca)'], colors:['var(--series-1)','var(--series-2)'], sinDato:'sin producción'});
-  chLinea($('g1p'), bk.map(b=>({label:b.label, values:[conProd(b)?b.values[2]:null]})), {name:'Rechazadas', color:'var(--series-2)', h:170, avg:true, sinDato:'sin producción'});
-  chBarrasH($('g2'), ranking(mov,etapaDe,r=>r.buenas).sort(porOrdenEtapa), {l:190});
-  chBarrasH($('g3'), rankingPctRechazo(mov,etapaDe,r=>r.buenas,r=>r.rechazo,20).sort(porOrdenEtapa), {...optPct(refPct(mov,r=>r.buenas,r=>r.rechazo)), l:190});
-  chBarrasH($('g4'), ranking(mov.filter(esMec).map(r=>({producto:r.producto,c:r.buenas})).concat(ing.map(r=>({producto:r.producto,c:r.cantidad}))),r=>r.producto,r=>r.c), {share:true});
+  // filas para el detalle: los ingresos a Lavado Primario con el mismo formato que Movimientos
+  const ingF = ing.map(r=>({dia:r.dia, grupo:'Ingreso directo a Lavado Primario', lote:r.lote, producto:r.producto, medida:r.medida, teton:r.teton, responsable:'', buenas:r.cantidad, rechazo:0}));
+  const producidasRows = mov.filter(esMec).concat(ingF), terminadasRows = mov.filter(esEnv);
+  chLinea($('g1'), bk.map(b=>({label:b.label, key:b.key, values:conProd(b)?[b.values[0],b.values[1]]:[null,null]})), {names:['Producidas','Terminadas (Sala Blanca)'], colors:['var(--series-1)','var(--series-2)'], sinDato:'sin producción',
+    onClick:d=>{ const pr=delBucket(producidasRows,r=>r.dia,d.key).filter(r=>num(r.buenas)>0), te=delBucket(terminadasRows,r=>r.dia,d.key).filter(r=>num(r.buenas)>0);
+      verDetalle('Producidas y terminadas — '+d.label, fmt(sum(pr,r=>r.buenas))+' producidas · '+fmt(sum(te,r=>r.buenas))+' terminadas', pr.concat(te), COLS_MOV); }});
+  chLinea($('g1p'), bk.map(b=>({label:b.label, values:[conProd(b)?b.values[2]:null], key:b.key})), {name:'Rechazadas', color:'var(--series-2)', h:170, avg:true, sinDato:'sin producción',
+    onClick:d=>verDetalle('Rechazadas — '+d.label, null, delBucket(mov,r=>r.dia,d.key).filter(r=>num(r.rechazo)>0), COLS_MOV)});
+  chBarrasH($('g2'), ranking(mov,etapaDe,r=>r.buenas).sort(porOrdenEtapa), {l:190, det:detMov('')});
+  chBarrasH($('g3'), rankingPctRechazo(mov,etapaDe,r=>r.buenas,r=>r.rechazo,20).sort(porOrdenEtapa), {...optPct(refPct(mov,r=>r.buenas,r=>r.rechazo)), l:190, det:detMov('Rechazadas — ',true)});
+  chBarrasH($('g4'), ranking(producidasRows,r=>r.producto,r=>r.buenas), {share:true, det:detMov('Producidas — ')});
   const orden = new Map(); wip.forEach(r=>orden.set(r.etapa, r.orden));
-  chBarrasH($('g5'), ranking(wip,r=>r.etapa,r=>r.cantidad).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Lotes:</span> ${x.n}`})), {l:190, top:20, share:true});
+  chBarrasH($('g5'), ranking(wip,r=>r.etapa,r=>r.cantidad).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Lotes:</span> ${x.n}`})), {l:190, top:20, share:true, det:detWip('Stock hoy — ')});
 }
 
 /* --- Por implante y medida --- */
@@ -518,15 +574,15 @@ function vMec(v){
       return {label:k, mpp: bt>0?min/bt:null, buenas:sum(a,r=>r.buenas)}; });
   const dM = diasCon(mov,r=>r.buenas);
   v.innerHTML = kpis([['Producido',fmt(ok)],['Promedio diario ('+dM+' días con producción)',fmt(dM?ok/dM:null)],['Rechazado ('+fmt(pct(re,ok),1)+' % del producido)',fmt(re)],['Setup / Excedente',fmt(su)+' / '+fmt(ex)]])
-    + grid(card('m1','c12','Piezas mecanizadas por día','Piezas buenas de los cierres de máquina. La línea punteada es el promedio del período.'))
+    + HINT + grid(card('m1','c12','Piezas mecanizadas por día','Piezas buenas de los cierres de máquina. La línea punteada es el promedio del período.'))
     + grid(card('m1p','c12','% de rechazo por día','Rechazadas sobre lo producido (igual que el indicador de arriba).'))
     + grid(card('m2','c6','Piezas buenas por operario',''), card('m3','c6','Minutos por pieza por operario','Promedio ponderado por piezas (menos es más rápido).'))
     + grid(card('m4','c6','% de rechazo por producto',''), card('m5','c6','Descartes por tipo','Rechazo de calidad, setup y excedente.'))
     + grid(card('m6','c12','Detalle por operario y producto',''));
-  porDia($('m1'), $('m1p'), porBucket(mov,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Buenas', 'ok');
-  chBarrasH($('m2'), ranking(mov,r=>r.responsable,r=>r.buenas), {share:true});
+  porDia($('m1'), $('m1p'), porBucket(mov,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Buenas', 'ok', {rows:mov, fecha:r=>r.dia, ok:r=>r.buenas, rech:r=>r.rechazo, cols:COLS_MOV});
+  chBarrasH($('m2'), ranking(mov,r=>r.responsable,r=>r.buenas), {share:true, det:detMov('Mecanizado — ')});
   chBarrasH($('m3'), porOp.filter(r=>r.mpp).sort((a,b)=>b.mpp-a.mpp).map(r=>({label:r.label,value:r.mpp,tip:`<br><span class="k">Min/pieza:</span> ${fmt(r.mpp,2)}<br><span class="k">Piezas/hora:</span> ${fmt(60/r.mpp,1)}`})), {dec:2});
-  chBarrasH($('m4'), [...groupBy(mov,r=>r.producto).entries()].map(([k,a])=>{ const o=sum(a,r=>r.buenas), r2=sum(a,r=>r.rechazo); return {label:k, value:pct(r2,o)||0, o, tip:`<br><span class="k">Producido:</span> ${fmt(o)}<br><span class="k">Rechazado:</span> ${fmt(r2)}<br><span class="k">% del producido:</span> ${fmt(pct(r2,o),1)}%`}; }).filter(x=>x.o>=20).sort((a,b)=>b.value-a.value), optPct(refPct(mov,r=>r.buenas,r=>r.rechazo,'ok')));
+  chBarrasH($('m4'), [...groupBy(mov,r=>r.producto).entries()].map(([k,a])=>{ const o=sum(a,r=>r.buenas), r2=sum(a,r=>r.rechazo); return {label:k, value:pct(r2,o)||0, o, rows:a, tip:`<br><span class="k">Producido:</span> ${fmt(o)}<br><span class="k">Rechazado:</span> ${fmt(r2)}<br><span class="k">% del producido:</span> ${fmt(pct(r2,o),1)}%`}; }).filter(x=>x.o>=20).sort((a,b)=>b.value-a.value), {...optPct(refPct(mov,r=>r.buenas,r=>r.rechazo,'ok')), det:detMov('Rechazadas — ',true)});
   chBarrasH($('m5'), [{label:'Rechazo calidad',value:re},{label:'Setup',value:su},{label:'Excedente',value:ex}].filter(r=>r.value>0), {color:'var(--series-2)', share:true});
   tabla($('m6'), [{t:'Operario',k:'responsable'},{t:'Producto',k:'producto'},{t:'Cierres',k:'cierres',n:1},{t:'Días',k:'dias',n:1},{t:'Buenas',k:'buenas',n:1},{t:'Rechazo',k:'rechazo',n:1},{t:'Setup',k:'setup',n:1},{t:'Excedente',k:'excedente',n:1},{t:'Min/pieza',k:'min_pieza',n:1,dec:2},{t:'Piezas/hora',k:'pz_hora',n:1,dec:1},{t:'Horas',k:'horas',n:1,dec:1}],
     mec.slice().sort((a,b)=>b.buenas-a.buenas));
@@ -543,18 +599,18 @@ function vQC(v){
   const wipQ=(DATA.wip||[]).filter(r=>r.etapa==='Para Control'&&prodOk(r.producto));
   v.innerHTML = kpis([['Piezas controladas',fmt(piezas)],['Rechazadas',fmt(rech)],['% rechazo',fmt(pct(rech,piezas),2)+' %'],['Lotes controlados',fmt(lotes)]])
     + kpis([['Minutos por pieza',fmt(piezasT?tMin/piezasT:null,2)+(qcT.length<qc.length?' <span style="font-size:12px;font-weight:400;color:var(--text-secondary)">('+(qc.length-qcT.length)+' controles sin tiempo, no cuentan)</span>':'')],['Esperando control (hoy)',fmt(sum(wipQ,r=>r.cantidad))]])
-    + grid(card('q1','c12','Piezas controladas por día','La línea punteada es el promedio del período.'))
+    + HINT + grid(card('q1','c12','Piezas controladas por día','La línea punteada es el promedio del período.'))
     + grid(card('q1p','c12','% de rechazo por día','Rechazadas sobre controladas.'))
     + grid(card('q2','c6','Piezas controladas por responsable',''), card('q3','c6','Minutos por pieza por responsable','Tiempo neto / piezas, solo controles con tiempo cargado.'))
     + grid(card('q4','c6','% de rechazo por producto y medida','Solo combinaciones con 50 piezas o más.'), card('q5','c6','Rechazo por producto y medida','Tabla con mapa de calor.'))
     + grid(card('q6','c12','Últimos lotes controlados','Los min/pieza fuera de lo normal quedan marcados.'))
     + grid(`<div class="card c12"><p class="title">Resumen de cotas</p><p class="desc">Promedio, mínimo y máximo de cada cota medida, separado por tetón.</p><div class="row-sel"><select id="cP"></select><select id="cT"></select><select id="cM"></select></div><div id="q7"></div></div>`);
-  porDia($('q1'), $('q1p'), porBucket(qc,r=>r.fecha,[r=>r.cantidad,r=>r.rechazadas]), 'Controladas', 'ok');
-  chBarrasH($('q2'), ranking(qc,r=>r.responsable,r=>r.cantidad).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Controles:</span> ${x.n}`})), {share:true});
+  porDia($('q1'), $('q1p'), porBucket(qc,r=>r.fecha,[r=>r.cantidad,r=>r.rechazadas]), 'Controladas', 'ok', {rows:qc, fecha:r=>r.fecha, ok:r=>r.cantidad, rech:r=>r.rechazadas, cols:COLS_QC});
+  chBarrasH($('q2'), ranking(qc,r=>r.responsable,r=>r.cantidad).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Controles:</span> ${x.n}`})), {share:true, det:detQC('Controladas — ')});
   const mpp=[...groupBy(qc,r=>r.responsable).entries()].map(([k,a])=>{ const aT=a.filter(r=>num(r.tiempo_min)>0), p=sum(aT,r=>r.cantidad), t=sum(aT,r=>r.tiempo_min); return {label:k,value:p?t/p:0,tip:`<br><span class="k">Min/pieza:</span> ${fmt(p?t/p:null,2)}<br><span class="k">Controles:</span> ${a.length}`}; }).filter(r=>r.value>0).sort((a,b)=>b.value-a.value);
   chBarrasH($('q3'), mpp, {dec:2});
-  const pmF = min => [...groupBy(qc, r=>(r.producto||'—')+' '+(r.medida||'')).entries()].map(([k,a])=>{ const t=sum(a,r=>r.cantidad), r2=sum(a,r=>r.rechazadas); return {label:k, t, r:r2, value:pct(r2,t)||0, tip:`<br><span class="k">Controladas:</span> ${fmt(t)}<br><span class="k">Rechazadas:</span> ${fmt(r2)}<br><span class="k">% rechazo:</span> ${fmt(pct(r2,t),1)}%`}; }).filter(x=>x.t>=min).sort((a,b)=>b.value-a.value);
-  chBarrasH($('q4'), pmF(50), {...optPct(refPct(qc,r=>r.cantidad,r=>r.rechazadas,'ok')), l:190});
+  const pmF = min => [...groupBy(qc, r=>(r.producto||'—')+' '+(r.medida||'')).entries()].map(([k,a])=>{ const t=sum(a,r=>r.cantidad), r2=sum(a,r=>r.rechazadas); return {label:k, t, r:r2, value:pct(r2,t)||0, rows:a, tip:`<br><span class="k">Controladas:</span> ${fmt(t)}<br><span class="k">Rechazadas:</span> ${fmt(r2)}<br><span class="k">% rechazo:</span> ${fmt(pct(r2,t),1)}%`}; }).filter(x=>x.t>=min).sort((a,b)=>b.value-a.value);
+  chBarrasH($('q4'), pmF(50), {...optPct(refPct(qc,r=>r.cantidad,r=>r.rechazadas,'ok')), l:190, det:detQC('Rechazadas — ',true)});
   tabla($('q5'), [{t:'Producto y medida',k:'label'},{t:'Controladas',k:'t',n:1},{t:'Rech.',k:'r',n:1},{t:'% rechazo',k:'value',n:1,dec:1,suf:'%',heat:heatPct}], pmF(1));
   const heatM = x => x==null?'':x>=12?'var(--heat-3)':x>=6?'var(--heat-2)':x>=4?'var(--heat-1)':'';
   tabla($('q6'), [{t:'Fecha',k:r=>ddmm(r.fecha)},{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Medida',k:'medida'},{t:'Responsable',k:'responsable'},{t:'Cantidad',k:'cantidad',n:1},{t:'Rech.',k:'rechazadas',n:1},{t:'Tiempo neto (min)',k:'tiempo_min',n:1},{t:'Pausa (min)',k:'pausa_min',n:1},{t:'Min/pieza',k:'min_pieza',n:1,dec:2,heat:heatM}],
@@ -589,14 +645,14 @@ function vBlast(v){
   const prom=(arr,f)=>{ const a=arr.map(f).filter(x=>x>0); return a.length?a.reduce((s,x)=>s+x,0)/a.length:null; };
   v.innerHTML = kpis([['Piezas blastinadas',fmt(blast)],['Reblasting',fmt(rebl)],['% Reblasting',fmt(pct(rebl,blast),2)+' %'],['Rechazadas',fmt(rech)]])
     + kpis([['Lotes blastinados',fmt(new Set(mov.filter(r=>r.buenas>0).map(r=>r.lote)).size)],['Esperando Blasting (hoy)',fmt(sum((DATA.wip||[]).filter(r=>r.etapa==='Para Blasting'&&prodOk(r.producto)),r=>r.cantidad))]])
-    + grid(card('b1','c12','Piezas blastinadas por día','La línea punteada es el promedio del período.'))
+    + HINT + grid(card('b1','c12','Piezas blastinadas por día','La línea punteada es el promedio del período.'))
     + grid(card('b1p','c12','% de rechazo por día','Rechazadas sobre (blastinadas + rechazadas).'))
     + grid(card('b4','c6','Piezas blastinadas por producto',''), card('b5','c6','% de rechazo por producto',''))
     + grid(card('b2','c6','Implantes por operario','Según la planilla de Indicadores de Blasting (bandejas).'), card('b3','c6','Tiempo promedio por bandeja (min)','Armado, blastinado y control, según la planilla. Ciclo neto promedio: '+fmt(prom(band,r=>num(r.ciclo_neto)),0)+' min.'))
     + grid(card('b6','c12','Últimas bandejas y controles','Planilla de Indicadores de Blasting.'));
-  porDia($('b1'), $('b1p'), porBucket(mov,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Blastinadas', 'total');
-  chBarrasH($('b4'), ranking(mov,r=>r.producto,r=>r.buenas), {share:true});
-  chBarrasH($('b5'), rankingPctRechazo(mov,r=>r.producto,r=>r.buenas,r=>r.rechazo,20), optPct(refPct(mov,r=>r.buenas,r=>r.rechazo)));
+  porDia($('b1'), $('b1p'), porBucket(mov,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Blastinadas', 'total', {rows:mov, fecha:r=>r.dia, ok:r=>r.buenas, rech:r=>r.rechazo, cols:COLS_MOV});
+  chBarrasH($('b4'), ranking(mov,r=>r.producto,r=>r.buenas), {share:true, det:detMov('Blastinadas — ')});
+  chBarrasH($('b5'), rankingPctRechazo(mov,r=>r.producto,r=>r.buenas,r=>r.rechazo,20), {...optPct(refPct(mov,r=>r.buenas,r=>r.rechazo)), det:detMov('Rechazadas — ',true)});
   chBarrasH($('b2'), ranking(band,r=>r.operario,r=>r.cantidad).map(x=>({...x,tip:`<br><span class="k">Implantes:</span> ${fmt(x.value)}<br><span class="k">Bandejas:</span> ${x.n}`})), {share:true});
   chBarrasH($('b3'), [['Armado',r=>num(r.t_armado)],['Blastinado',r=>num(r.t_blastinado)],['Control',r=>num(r.t_control)]].map(([l,f])=>({label:l,value:prom(l==='Control'?b:band,f)||0})).filter(r=>r.value>0), {dec:1,suf:' min'});
   tabla($('b6'), [{t:'Fecha',k:r=>ddmm(r.dia)},{t:'Tipo',k:'tipo'},{t:'Estado',k:'estado'},{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Operario',k:'operario'},{t:'Implantes',k:'cantidad',n:1},{t:'Rech.',k:'rechazadas',n:1},{t:'Armado',k:'t_armado',n:1},{t:'Blastinado',k:'t_blastinado',n:1},{t:'Control',k:'t_control',n:1},{t:'Ciclo neto',k:'ciclo_neto',n:1}],
@@ -615,16 +671,16 @@ function vLavado(v, sectores, titulo){
     ? [['Promedio diario (Lavado Primario)',fmt((()=>{ const a=l.filter(r=>r.sector==='Lavado Primario'); const d=diasCon(a,r=>r.buenas); return d?sum(a,r=>r.buenas)/d:null; })())],['Lotes procesados (Lavado Primario)',fmt(new Set(l.filter(r=>r.sector==='Lavado Primario'&&r.buenas>0).map(r=>r.lote)).size)]]
     : [];
   v.innerHTML = kpis(kp) + (kp2.length?kpis(kp2):'')
-    + grid(card('l1','c12', varios?'Piezas que pasaron por Lavado Primario, por día':`Piezas por día — ${titulo}`, (varios?'Cada pieza cuenta una vez (al terminar Lavado Primario). ':'')+'La línea punteada es el promedio del período.'))
+    + HINT + grid(card('l1','c12', varios?'Piezas que pasaron por Lavado Primario, por día':`Piezas por día — ${titulo}`, (varios?'Cada pieza cuenta una vez (al terminar Lavado Primario). ':'')+'La línea punteada es el promedio del período.'))
     + grid(card('l1p','c12','% de rechazo por día','Rechazadas sobre (lavadas + rechazadas).'))
     + grid(varios ? card('l2','c6','Trabajo de cada sub-etapa','Piezas que terminaron cada sub-etapa. Un mismo lote aparece en cada una por la que pasa: no se suman entre sí.') : card('l2','c6','Piezas por producto',''), card('l3','c6','Piezas por responsable',''))
     + grid(card('l4','c6','Piezas por medida','Top 15.'), card('l5','c6','% de rechazo por producto','Solo productos con 20 piezas o más.'))
     + grid(card('l6','c12','Últimos registros',''));
-  porDia($('l1'), $('l1p'), porBucket(l,r=>r.dia,[r=>(!varios||r.sector==='Lavado Primario')?r.buenas:0, r=>r.rechazo]), 'Lavadas', 'total');
-  chBarrasH($('l2'), ranking(l, varios?(r=>r.sector):(r=>r.producto), r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:!varios});
-  chBarrasH($('l3'), ranking(l,r=>r.responsable,r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:true});
-  chBarrasH($('l4'), ranking(l,r=>(r.producto||'')+' '+(r.medida||''),r=>r.buenas), {l:190, share:true});
-  chBarrasH($('l5'), rankingPctRechazo(l,r=>r.producto,r=>r.buenas,r=>r.rechazo,20), optPct(refPct(l,r=>r.buenas,r=>r.rechazo)));
+  porDia($('l1'), $('l1p'), porBucket(l,r=>r.dia,[r=>(!varios||r.sector==='Lavado Primario')?r.buenas:0, r=>r.rechazo]), 'Lavadas', 'total', {rows:l, fecha:r=>r.dia, ok:r=>(!varios||r.sector==='Lavado Primario')?r.buenas:0, rech:r=>r.rechazo, cols:COLS_MOV});
+  chBarrasH($('l2'), ranking(l, varios?(r=>r.sector):(r=>r.producto), r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:!varios, det:detMov('')});
+  chBarrasH($('l3'), ranking(l,r=>r.responsable,r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:true, det:detMov('')});
+  chBarrasH($('l4'), ranking(l,r=>(r.producto||'')+' '+(r.medida||''),r=>r.buenas), {l:190, share:true, det:detMov('')});
+  chBarrasH($('l5'), rankingPctRechazo(l,r=>r.producto,r=>r.buenas,r=>r.rechazo,20), {...optPct(refPct(l,r=>r.buenas,r=>r.rechazo)), det:detMov('Rechazadas — ',true)});
   tabla($('l6'), [{t:'Fecha',k:r=>ddmm(r.dia)}].concat(varios?[{t:'Etapa',k:'sector'}]:[]).concat([{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Responsable',k:'responsable'},{t:'Producidas',k:'buenas',n:1},{t:'Rech.',k:'rechazo',n:1}]),
     l.slice().sort((x,y)=>String(y.dia||'')<String(x.dia||'')?-1:1).slice(0,80));
 }
@@ -636,14 +692,14 @@ function vWip(v){
   const viejos=w.filter(r=>num(r.dias)>=7);
   const cola=w.filter(r=>r.grupo!=='En trabajo'), trab=w.filter(r=>r.grupo==='En trabajo');
   v.innerHTML = kpis([['Stock hoy (total)',fmt(sum(w,r=>r.cantidad))],['En stock (esperando)',fmt(sum(cola,r=>r.cantidad))],['En proceso',fmt(sum(trab,r=>r.cantidad))],['Lotes con 7+ días quietos',fmt(viejos.length)]])
-    + grid(card('w1a','c6','En cola, por etapa','Piezas esperando entrar a la etapa.'), card('w1b','c6','En trabajo, por etapa','Piezas dentro de máquina o de cada sector. En Máquina = lo que falta producir de los lotes abiertos.'))
+    + HINT + grid(card('w1a','c6','En cola, por etapa','Piezas esperando entrar a la etapa.'), card('w1b','c6','En trabajo, por etapa','Piezas dentro de máquina o de cada sector. En Máquina = lo que falta producir de los lotes abiertos.'))
     + grid(card('w2','c12','Días promedio en cada etapa','Cuánto hace que los lotes están en esa etapa. En naranja, las etapas donde los lotes quedan más que el promedio.'))
     + grid(card('w3','c12','Lotes más demorados','Ordenados por días en la etapa actual.'));
   const porEtapa = arr => ranking(arr,r=>r.etapa,r=>r.cantidad).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Lotes:</span> ${x.n}`}));
-  chBarrasH($('w1a'), porEtapa(cola), {l:200,top:25,share:true});
-  chBarrasH($('w1b'), porEtapa(trab), {l:200,top:25,share:true});
+  chBarrasH($('w1a'), porEtapa(cola), {l:200,top:25,share:true,det:detWip('En cola — ')});
+  chBarrasH($('w1b'), porEtapa(trab), {l:200,top:25,share:true,det:detWip('En trabajo — ')});
   const promDias = w.length ? sum(w,r=>r.dias)/w.length : 0;
-  chBarrasH($('w2'), [...groupBy(w,r=>r.etapa).entries()].map(([k,a])=>({label:k,value:sum(a,r=>r.dias)/a.length,tip:`<br><span class="k">Días promedio:</span> ${fmt(sum(a,r=>r.dias)/a.length,1)}<br><span class="k">Lotes:</span> ${a.length}`})).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)), {l:200,top:25,dec:1,color:'var(--series-2)',ref:promDias>0?{value:promDias,name:'Promedio'}:null,resaltar:promDias>0});
+  chBarrasH($('w2'), [...groupBy(w,r=>r.etapa).entries()].map(([k,a])=>({label:k,value:sum(a,r=>r.dias)/a.length,rows:a,tip:`<br><span class="k">Días promedio:</span> ${fmt(sum(a,r=>r.dias)/a.length,1)}<br><span class="k">Lotes:</span> ${a.length}`})).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)), {l:200,top:25,dec:1,color:'var(--series-2)',ref:promDias>0?{value:promDias,name:'Promedio'}:null,resaltar:promDias>0,det:detWip('')});
   const heatD = d => d==null?'':d>=21?'var(--heat-3)':d>=14?'var(--heat-2)':d>=7?'var(--heat-1)':'';
   tabla($('w3'), [{t:'Lote',k:'lote'},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Tetón',k:r=>teton(r.teton)},{t:'Grupo',k:'grupo'},{t:'Etapa',k:'etapa'},{t:'Desde',k:r=>ddmm(r.desde)},{t:'Días',k:'dias',n:1,heat:heatD},{t:'Piezas',k:'cantidad',n:1},{t:'Detalle',k:'detalle'}],
     w.slice().sort((a,b)=>num(b.dias)-num(a.dias)).slice(0,100));
