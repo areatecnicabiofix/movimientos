@@ -346,6 +346,11 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         <div id="lblDisponible" class="badge-stock">0 u.</div>
       </div>
       <div>
+        <label>Cantidad a controlar ahora</label>
+        <input id="cantControlar" type="number" min="1" step="1" placeholder="Todo el lote">
+        <div class="hint" style="font-size:11px;margin-top:2px;">Si ponés menos, el resto queda esperando control.</div>
+      </div>
+      <div>
         <label>Responsable del control</label>
         <select id="respInicial" onchange="validarBtnAbrir()"></select>
       </div>
@@ -656,11 +661,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     document.getElementById('txtMedida').value   = it.medida   || '';
     document.getElementById('txtLote').value     = it.lote     || '';
     document.getElementById('lblDisponible').textContent = (it.disponible || 0) + ' u.';
+    var cc = document.getElementById('cantControlar'); if (cc) { cc.value = it.disponible || ''; cc.max = it.disponible || ''; }
     validarBtnAbrir();
   }
   function limpiarCampos() {
     ['txtProducto','txtMedida','txtLote'].forEach(function(id){ document.getElementById(id).value = ''; });
     document.getElementById('lblDisponible').textContent = '0 u.';
+    var cc = document.getElementById('cantControlar'); if (cc) cc.value = '';
     validarBtnAbrir();
   }
 
@@ -791,6 +798,12 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     var resp = document.getElementById('respInicial').value;
     if (!resp) { msg('Elegí el responsable antes de iniciar el control.', false); return; }
     var it = DATA_CONTROL[idx];
+    var disp = Number(it.disponible) || 0;
+    var ccEl = document.getElementById('cantControlar');
+    var cant = ccEl && String(ccEl.value).trim() !== '' ? Number(ccEl.value) : disp;
+    if (!(cant > 0) || Math.floor(cant) !== cant) { msg('La cantidad a controlar tiene que ser un número entero mayor a 0.', false); return; }
+    if (cant > disp) { msg('No podés controlar más de lo disponible (' + disp + ' u.).', false); return; }
+    if (cant < disp && !confirm('Vas a controlar ' + cant + ' u. del lote ' + it.lote + '. Las otras ' + (disp - cant) + ' u. quedan esperando control. ¿Seguir?')) return;
     var b = document.getElementById('btnAbrir'); if (b) b.disabled = true;
     msg('Abriendo…', true);
     google.script.run
@@ -805,7 +818,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         if (yaHecho_(e)) { msg('Ese lote ya estaba abierto (seguramente por el toque anterior). Se actualizó la lista: buscalo abajo en "Lotes en Control".', true); actualizarInventarios(); return; }
         msg(e.message, false);
       })
-      .ctlPinCrearBorrador(conPin_({ producto: it.producto, teton: it.teton || '', medida: it.medida, lote: it.lote, cantidad: it.disponible, hora: horaAhoraCdc(), productoOriginal: it.productoOriginal || '', responsable: resp }));
+      .ctlPinCrearBorrador(conPin_({ producto: it.producto, teton: it.teton || '', medida: it.medida, lote: it.lote, cantidad: cant, hora: horaAhoraCdc(), productoOriginal: it.productoOriginal || '', responsable: resp }));
   }
 
 
