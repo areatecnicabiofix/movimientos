@@ -231,6 +231,8 @@ function chColumnas(host, data, names, colors, opts={}){
 /* 18/12/2026 — Línea con área para lo que pasa día a día: data=[{label,values:[v]}] (v=null -> sin dato ese día).
    opts: name, color, dec, suf, h, avg (true = línea punteada de promedio), tipExtra(d) */
 function chLinea(host, data, opts={}){
+  const nS = opts.names ? opts.names.length : 1;
+  if(nS>1) return chLineas_(host, data, opts);
   const pts = data.map((d,i)=>({i, label:d.label, v:d.values[0], d}));
   const conDato = pts.filter(p=>p.v!=null);
   if(!conDato.length || !conDato.some(p=>p.v>0)){ host.innerHTML='<div class="empty">Sin datos en el período</div>'; return; }
@@ -278,6 +280,45 @@ function chLinea(host, data, opts={}){
     const on=()=>{ guia.setAttribute('x1',x); guia.setAttribute('x2',x); guia.setAttribute('visibility','visible'); if(p.v!=null){ dot.setAttribute('cx',x); dot.setAttribute('cy',Y(p.v)); dot.setAttribute('visibility','visible'); } else dot.setAttribute('visibility','hidden'); };
     const off=()=>{ guia.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); };
     hit.addEventListener('mousemove',on); hit.addEventListener('mouseleave',off); hit.addEventListener('touchstart',on,{passive:true});
+  });
+}
+
+/* 18/12/2026 — Varias líneas (2-3) en el mismo gráfico, misma escala: data=[{label,values:[a,b]}] (null = sin dato).
+   Cada línea lleva su nombre al final (y leyenda arriba); tooltip con todos los valores del día. */
+function chLineas_(host, data, opts){
+  const names=opts.names, colors=opts.colors||['var(--series-1)','var(--series-2)'], dec=opts.dec||0;
+  const vals=[]; data.forEach(d=>d.values.forEach(v=>{ if(v!=null) vals.push(v); }));
+  if(!vals.some(v=>v>0)){ host.innerHTML='<div class="empty">Sin datos en el período</div>'; return; }
+  host.insertAdjacentHTML('beforeend','<div class="legend">'+names.map((n,i)=>`<span><i class="sw" style="background:${colors[i]}"></i>${esc(n)}</span>`).join('')+'</div>');
+  const W=Math.max(300, Math.min(1100, host.clientWidth||1100)), H=opts.h||(W<600?190:230), m={l:44,r:92,t:16,b:28};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'},host);
+  const paso=(v=>{ if(!(v>0)) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))); for(const k of [1,1.5,2,2.5,3,4,5,6,8,10]) if(k*p>=v) return k*p; return 10*p; })(Math.max(...vals)/4);
+  const max=paso*4, iw=W-m.l-m.r, ih=H-m.t-m.b, base=m.t+ih, step=data.length>1?iw/(data.length-1):0;
+  const X=i=>data.length>1?m.l+step*i:m.l+iw/2, Y=v=>base-ih*v/max;
+  for(let i=0;i<=4;i++){ const v=max*i/4, y=Y(v); el('line',{x1:m.l,x2:W-m.r,y1:y,y2:y,stroke:'var(--grid)'},svg); el('text',{x:m.l-6,y:y+4,'text-anchor':'end'},svg).textContent=fmt(v,0); }
+  const every=Math.ceil(data.length/(W/56));
+  data.forEach((d,i)=>{ if(i%every===0) el('text',{x:X(i),y:H-8,'text-anchor':'middle'},svg).textContent=d.label; });
+  el('line',{x1:m.l,x2:W-m.r,y1:base,y2:base,stroke:'var(--axis)'},svg);
+  const ultimos=[];
+  names.forEach((n,s)=>{
+    const tramos=[]; let t=[]; data.forEach((d,i)=>{ const v=d.values[s]; if(v==null){ if(t.length) tramos.push(t); t=[]; } else t.push([i,v]); }); if(t.length) tramos.push(t);
+    tramos.forEach(tr=>el('path',{d:tr.map(([i,v],k)=>(k?'L':'M')+X(i)+','+Y(v)).join(''),fill:'none',stroke:colors[s],'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg));
+    if(data.length<=31) tramos.forEach(tr=>tr.forEach(([i,v])=>el('circle',{cx:X(i),cy:Y(v),r:3,fill:colors[s],stroke:'var(--surface-1)','stroke-width':2},svg)));
+    const tot=data.reduce((a,d)=>a+(d.values[s]||0),0);
+    const lastT=tramos[tramos.length-1]; if(lastT) ultimos.push({s,y:Y(lastT[lastT.length-1][1]),n,tot});
+  });
+  // nombre + total del período al final de cada línea (separados para que no se pisen)
+  ultimos.sort((a,b)=>a.y-b.y); for(let k=1;k<ultimos.length;k++) if(ultimos[k].y-ultimos[k-1].y<26) ultimos[k].y=ultimos[k-1].y+26;
+  ultimos.forEach(u=>{ el('text',{x:W-m.r+8,y:u.y-2,style:'fill:var(--text-secondary)'},svg).textContent=u.n.split(' ')[0];
+    el('text',{x:W-m.r+8,y:u.y+12,style:'fill:var(--text-primary);font-weight:600'},svg).textContent=fmt(u.tot,dec)+' total'; });
+  const guia=el('line',{x1:0,x2:0,y1:m.t,y2:base,stroke:'var(--axis)','stroke-width':1,visibility:'hidden'},svg);
+  data.forEach((d,i)=>{
+    const x=X(i), w=data.length>1?step:iw;
+    const hit=el('rect',{x:x-w/2,y:m.t,width:w,height:ih,fill:'transparent'},svg);
+    const vacio=d.values.every(v=>v==null);
+    bindTip(hit, `<b>${esc(d.label)}</b>`+(vacio?`<br><span class="k">${esc(opts.sinDato||'sin datos')}</span>`:names.map((n,s)=>`<br><span class="k">${esc(n)}:</span> ${d.values[s]==null?'—':fmt(d.values[s],dec)}`).join('')));
+    hit.addEventListener('mousemove',()=>{ guia.setAttribute('x1',x); guia.setAttribute('x2',x); guia.setAttribute('visibility','visible'); });
+    hit.addEventListener('mouseleave',()=>guia.setAttribute('visibility','hidden'));
   });
 }
 
@@ -382,16 +423,30 @@ function movF(){ return (DATA.mov||[]).filter(r=>prodOk(r.producto)); }
 /* --- Todos los sectores --- */
 function vGeneral(v){
   const mov=movF(), wip=(DATA.wip||[]).filter(r=>prodOk(r.producto));
-  const ok=sum(mov,r=>r.buenas), re=sum(mov,r=>r.rechazo);
-  v.innerHTML = kpis([['Piezas producidas (suma de etapas)',fmt(ok)],['Rechazadas',fmt(re)],['% rechazo total',fmt(pct(re,ok+re),1)+' %'],['Stock hoy (esperando + en proceso)',fmt(sum(wip,r=>r.cantidad))]])
-    + grid(card('g1','c12','Piezas producidas por día (todas las etapas)','Una pieza suma una vez por cada etapa que termina. La línea punteada es el promedio del período: arriba = día mejor que lo normal.'))
-    + grid(card('g1p','c12','% de rechazo por día','Rechazadas sobre (producidas + rechazadas). Los días sin producción no tienen punto.'))
-    + grid(card('g2','c6','Piezas producidas por etapa','Total del período.'), card('g3','c6','% de rechazo por etapa','Rechazadas sobre (producidas + rechazadas). En naranja, las etapas arriba del promedio.'))
-    + grid(card('g4','c6','Piezas producidas por producto','Suma de etapas.'), card('g5','c6','Stock por etapa','Foto de hoy (no depende del período).'));
-  porDia($('g1'), $('g1p'), porBucket(mov,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Producidas', 'total');
-  chBarrasH($('g2'), ranking(mov,etapaDe,r=>r.buenas).sort(porOrdenEtapa), {l:190, share:true});
+  // 18/12/2026: piezas REALES (no la suma de etapas): fabricadas = Mecanizado, terminadas = envasadas en Sala Blanca.
+  //             Rechazadas de todas las etapas sí se suman: cada pieza se rechaza una sola vez y sale del proceso.
+  const esMec=r=>r.grupo==='Mecanizado', esEnv=r=>r.grupo==='Envasado (Sala Blanca)';
+  // Producidas = salidas de Mecanizado + ingresos directos a Lavado Primario (Basal, Ti Base, etc. que no pasan por máquina)
+  const ing=(DATA.ingLP||[]).filter(r=>prodOk(r.producto)).map(r=>({...r, cantidad:num(r.cantidad)}));
+  const mecOk=sum(mov.filter(esMec),r=>r.buenas), ingT=sum(ing,r=>r.cantidad), fab=mecOk+ingT;
+  const term=sum(mov.filter(esEnv),r=>r.buenas), re=sum(mov,r=>r.rechazo);
+  const chico = t => ' <span style="font-size:13px;font-weight:400;color:var(--text-secondary)">'+t+'</span>';
+  v.innerHTML = kpis([['Piezas producidas',fmt(fab)+'<div style="font-size:12.5px;font-weight:400;color:var(--text-secondary);letter-spacing:0">'+fmt(mecOk)+' de Mecanizado + '+fmt(ingT)+' ingresadas directo a Lavado Primario</div>'],
+                      ['Piezas terminadas (envasadas en Sala Blanca)',fmt(term)],
+                      ['Rechazadas en todas las etapas',fmt(re)+(fab>0?chico(fmt(pct(re,fab),1)+' % de lo producido'):'')],
+                      ['Stock hoy (esperando + en proceso)',fmt(sum(wip,r=>r.cantidad))]])
+    + grid(card('g1','c12','Piezas producidas y terminadas por día','Producidas = salieron de Mecanizado o se ingresaron directo a Lavado Primario. Terminadas = envasadas en Sala Blanca. Cada pieza cuenta una sola vez.'))
+    + grid(card('g1p','c12','Piezas rechazadas por día (todas las etapas)','Cada pieza rechazada cuenta una vez, en la etapa donde se rechazó. La línea punteada es el promedio de los días con producción.'))
+    + grid(card('g2','c6','Trabajo de cada etapa','Piezas que terminaron cada etapa en el período. El mismo lote aparece en cada etapa por la que pasa, por eso estos números no se suman entre sí.'), card('g3','c6','% de rechazo por etapa','Rechazadas sobre (terminadas + rechazadas) en cada etapa. En naranja, las etapas arriba del promedio.'))
+    + grid(card('g4','c6','Piezas producidas por producto','Salidas de Mecanizado + ingresos directos a Lavado Primario.'), card('g5','c6','Stock por etapa','Foto de hoy (no depende del período).'));
+  const todo = mov.concat(ing.map(r=>({dia:r.dia, _ing:r.cantidad})));
+  const bk = porBucket(todo,r=>r.dia,[r=>r._ing!=null?r._ing:(esMec(r)?r.buenas:0), r=>esEnv(r)?r.buenas:0, r=>r.rechazo||0]);
+  const conProd = b => b.values[0]>0 || b.values[1]>0 || b.values[2]>0;
+  chLinea($('g1'), bk.map(b=>({label:b.label, values:conProd(b)?[b.values[0],b.values[1]]:[null,null]})), {names:['Producidas','Terminadas (Sala Blanca)'], colors:['var(--series-1)','var(--series-2)'], sinDato:'sin producción'});
+  chLinea($('g1p'), bk.map(b=>({label:b.label, values:[conProd(b)?b.values[2]:null]})), {name:'Rechazadas', color:'var(--series-2)', h:170, avg:true, sinDato:'sin producción'});
+  chBarrasH($('g2'), ranking(mov,etapaDe,r=>r.buenas).sort(porOrdenEtapa), {l:190});
   chBarrasH($('g3'), rankingPctRechazo(mov,etapaDe,r=>r.buenas,r=>r.rechazo,20).sort(porOrdenEtapa), {...optPct(refPct(mov,r=>r.buenas,r=>r.rechazo)), l:190});
-  chBarrasH($('g4'), ranking(mov,r=>r.producto,r=>r.buenas), {share:true});
+  chBarrasH($('g4'), ranking(mov.filter(esMec).map(r=>({producto:r.producto,c:r.buenas})).concat(ing.map(r=>({producto:r.producto,c:r.cantidad}))),r=>r.producto,r=>r.c), {share:true});
   const orden = new Map(); wip.forEach(r=>orden.set(r.etapa, r.orden));
   chBarrasH($('g5'), ranking(wip,r=>r.etapa,r=>r.cantidad).sort((a,b)=>(orden.get(a.label)||0)-(orden.get(b.label)||0)).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Lotes:</span> ${x.n}`})), {l:190, top:20, share:true});
 }
@@ -560,13 +615,13 @@ function vLavado(v, sectores, titulo){
     ? [['Promedio diario (Lavado Primario)',fmt((()=>{ const a=l.filter(r=>r.sector==='Lavado Primario'); const d=diasCon(a,r=>r.buenas); return d?sum(a,r=>r.buenas)/d:null; })())],['Lotes procesados (Lavado Primario)',fmt(new Set(l.filter(r=>r.sector==='Lavado Primario'&&r.buenas>0).map(r=>r.lote)).size)]]
     : [];
   v.innerHTML = kpis(kp) + (kp2.length?kpis(kp2):'')
-    + grid(card('l1','c12',`Piezas por día — ${titulo}`, (varios?'Una pieza suma en cada sub-etapa que pasa. ':'')+'La línea punteada es el promedio del período.'))
+    + grid(card('l1','c12', varios?'Piezas que pasaron por Lavado Primario, por día':`Piezas por día — ${titulo}`, (varios?'Cada pieza cuenta una vez (al terminar Lavado Primario). ':'')+'La línea punteada es el promedio del período.'))
     + grid(card('l1p','c12','% de rechazo por día','Rechazadas sobre (lavadas + rechazadas).'))
-    + grid(varios ? card('l2','c6','Piezas por sub-etapa','') : card('l2','c6','Piezas por producto',''), card('l3','c6','Piezas por responsable',''))
+    + grid(varios ? card('l2','c6','Trabajo de cada sub-etapa','Piezas que terminaron cada sub-etapa. Un mismo lote aparece en cada una por la que pasa: no se suman entre sí.') : card('l2','c6','Piezas por producto',''), card('l3','c6','Piezas por responsable',''))
     + grid(card('l4','c6','Piezas por medida','Top 15.'), card('l5','c6','% de rechazo por producto','Solo productos con 20 piezas o más.'))
     + grid(card('l6','c12','Últimos registros',''));
-  porDia($('l1'), $('l1p'), porBucket(l,r=>r.dia,[r=>r.buenas,r=>r.rechazo]), 'Lavadas', 'total');
-  chBarrasH($('l2'), ranking(l, varios?(r=>r.sector):(r=>r.producto), r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:true});
+  porDia($('l1'), $('l1p'), porBucket(l,r=>r.dia,[r=>(!varios||r.sector==='Lavado Primario')?r.buenas:0, r=>r.rechazo]), 'Lavadas', 'total');
+  chBarrasH($('l2'), ranking(l, varios?(r=>r.sector):(r=>r.producto), r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:!varios});
   chBarrasH($('l3'), ranking(l,r=>r.responsable,r=>r.buenas).map(x=>({...x,tip:`<br><span class="k">Piezas:</span> ${fmt(x.value)}<br><span class="k">Registros:</span> ${x.n}`})), {share:true});
   chBarrasH($('l4'), ranking(l,r=>(r.producto||'')+' '+(r.medida||''),r=>r.buenas), {l:190, share:true});
   chBarrasH($('l5'), rankingPctRechazo(l,r=>r.producto,r=>r.buenas,r=>r.rechazo,20), optPct(refPct(l,r=>r.buenas,r=>r.rechazo)));
@@ -639,9 +694,10 @@ async function cargarDatos_(silencioso){
   const { desde, hasta } = rango();
   if(!desde || !hasta || desde > hasta){ $('err').innerHTML='<div class="msg">Revisá las fechas: "Desde" tiene que ser anterior o igual a "Hasta".</div>'; $('subInfo').textContent=''; return; }
   try{
-    const [a,b] = await Promise.all([ sb.rpc('graficos_datos_rango',{p_desde:desde, p_hasta:hasta}), sb.rpc('graficos_cotas_rango',{p_desde:desde, p_hasta:hasta}) ]);
+    const [a,b,c] = await Promise.all([ sb.rpc('graficos_datos_rango',{p_desde:desde, p_hasta:hasta}), sb.rpc('graficos_cotas_rango',{p_desde:desde, p_hasta:hasta}),
+      sb.rpc('graficos_ingresos_lp',{p_desde:desde, p_hasta:hasta}) ]);   // 18/12/2026: ingresos directos a Lavado Primario
     if(a.error) throw a.error;
-    DATA=a.data||{}; COTAS=(b && !b.error && b.data) || []; COTAS_ERR=(b && b.error) ? String(b.error.message||b.error) : '';
+    DATA=a.data||{}; DATA.ingLP=(c && !c.error && c.data) || []; COTAS=(b && !b.error && b.data) || []; COTAS_ERR=(b && b.error) ? String(b.error.message||b.error) : '';
     RANGO_CARGADO={desde, hasta};
     llenarProductos();
     $('subInfo').textContent='Del '+ddmm(desde)+'/'+desde.slice(0,4)+' al '+ddmm(hasta)+'/'+hasta.slice(0,4)+' · actualizado '+new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})+' (se actualiza solo cada 5 min)';
