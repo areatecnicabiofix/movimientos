@@ -63,6 +63,7 @@ window.BIOFIX_CACHE = ['ctlObtenerTolerancias'];</script>
   }
   function limiteCota(producto, teton, medida) {   // = ctlLimiteCota_
     var p = norm(producto), conTeton = norm(teton).indexOf('con') >= 0;
+    if (p.indexOf('ti base rotacional') >= 0) return 'H';   // 18/12/2026: Ti Base HI, A..H
     if (p.indexOf('hexagono interno') >= 0) return 'O';
     if (p.indexOf('cono morse') >= 0) return 'M';
     if (p.indexOf('compresivo multi') >= 0 || p.indexOf('cmu3') >= 0) return 'M';
