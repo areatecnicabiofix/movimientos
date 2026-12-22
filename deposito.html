@@ -277,8 +277,13 @@ async function depResumen() {
       function (q) { return q.order('fila_sheet'); }),
     // NUEVO: para Blasting, qué ya está en "Para Blasting" y qué falta mandar (ver v_blasting_envio)
     traerTodo('v_blasting_envio', 'producto,teton,medida,lote,para_blast,ya_grueso,legado,va,asignado,usado',
-      function (q) { return q.order('primer_ord'); })
+      function (q) { return q.order('primer_ord'); }),
+    // 22/12/2026: para Lavado Final, lo enviado que Lavados todavía no cargó ya no figura como disponible
+    sb.rpc('deposito_lavado_final')
   ]);
+  if (res[3].error) throw new Error(res[3].error.message);
+  var envioLF = {};
+  ((res[3].data && res[3].data.items) || []).forEach(function (r) { envioLF[clave(r.producto, r.teton, r.medida, r.lote)] = r; });
   var filas = res[0], asig = res[1];
   var envio = {};
   res[2].forEach(function (r) { envio[clave(r.producto, r.teton, r.medida, r.lote)] = r; });
@@ -302,11 +307,12 @@ async function depResumen() {
                  disponible: Number(r.disponible) || 0 };
       if (def.sectorKey) {
         var disp = it.disponible;
-        if (def.sectorKey === 'lavado final' && vaBlasting(it.producto)) {
-          it.cantidadTotal = Number(r.blastinado_total) || disp;
-          it.enviadoCant = Number(r.blastinado_enviado) || 0;
+        var lf = def.sectorKey === 'lavado final' ? envioLF[clave(it.producto, it.teton, it.medida, it.lote)] : null;
+        if (lf) {
+          it.cantidadTotal = Number(lf.cantidadTotal) || disp;
+          it.enviadoCant = Number(lf.enviadoCant) || 0;
           it.asignadoCant = it.enviadoCant;
-          it.restante = disp;
+          it.restante = Math.max(0, Number(lf.restante) || 0);
         } else if (def.sectorKey === 'blasting') {
           // FIX: antes se topaba contra el total HISTÓRICO de ASIGNACIONES (nunca baja), así que si
           // de un lote de 100 ya se habían mandado 50 y se blastinaron, las otras 50 figuraban como
