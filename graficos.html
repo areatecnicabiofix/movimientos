@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gráficos · Bio-Fix</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R" crossorigin="anonymous"></script>
+<script src="lotes.js?v=1"></script>
 <style>
   :root {
     color-scheme: light;
@@ -464,11 +465,14 @@ const ORDEN_ETAPA = ['Mecanizado','Lavado Primario','Abrillantado','Vaporeado','
 function etapaDe(r){ return r.grupo==='Lavado' ? (r.subetapa||'Lavado') : (r.grupo==='Envasado (Sala Blanca)' ? 'Sala Blanca (envasado)' : r.grupo); }
 const porOrdenEtapa = (a,b) => { const i=ORDEN_ETAPA.indexOf(a.label), j=ORDEN_ETAPA.indexOf(b.label); return (i<0?99:i)-(j<0?99:j); };
 const TABS = [
-  ['general','Todos los sectores'], ['prod','Por implante y medida'], ['mec','Mecanizado'], ['qc','Control de Calidad'], ['blast','Blasting'],
+  ['general','Todos los sectores'], ['lotes','Lotes por mes'], ['prod','Por implante y medida'], ['mec','Mecanizado'], ['qc','Control de Calidad'], ['blast','Blasting'],
   ['lp','Lavado primario'], ['lg','Lavado Grueso'], ['lf','Lavado Final'], ['wip','En proceso']
 ];
 
 function movF(){ return (DATA.mov||[]).filter(r=>prodOk(r.producto)); }
+
+/* --- Lotes por mes (lotes.js, igual que en Supervisión). Muestra todos los meses: no usa el período de arriba, sí el producto --- */
+function vLotes(v){ BFLotes.mostrar(v, (n,a)=>sb.rpc(n,a).then(r=>{ if(r.error) throw r.error; return r.data; }), prodOk); }
 
 /* --- Todos los sectores --- */
 function vGeneral(v){
@@ -713,7 +717,7 @@ function render(){
   $('tabs').innerHTML = TABS.map(([k,t])=>`<button data-k="${k}" class="${k===TAB?'on':''}">${esc(t)}</button>`).join('');
   const v=$('view'); v.innerHTML='';
   if(!DATA) return;
-  ({ general:vGeneral, prod:vProd, mec:vMec, qc:vQC, blast:vBlast,
+  ({ general:vGeneral, lotes:vLotes, prod:vProd, mec:vMec, qc:vQC, blast:vBlast,
      lp: x=>vLavado(x,['Lavado Primario','Abrillantado','Vaporeado','Lavado Secundario'],'Lavado primario / abrillantado / vaporeado / secundario'),
      lg: x=>vLavado(x,['Lavado Grueso'],'Lavado Grueso'),
      lf: x=>vLavado(x,['Lavado Final'],'Lavado Final'),
