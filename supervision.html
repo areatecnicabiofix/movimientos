@@ -9,6 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R" crossorigin="anonymous"></script>
 <script src="config.js"></script>
 <script src="gas.js"></script>
+<script src="lotes.js?v=1"></script>
 <style>
   :root{ --bx:#e2e8f0; --tx:#0f172a; --mut:#64748b; --az:#0284c7; }
   *{ box-sizing:border-box; font-family:Arial, sans-serif; }
@@ -79,6 +80,7 @@
     <div class="tab" id="tb_wip" onclick="ver('wip')">En proceso (WIP)</div>
     <div class="tab" id="tb_lote" onclick="ver('lote')">Historia de lote</div>
     <div class="tab" id="tb_lt" onclick="ver('lt')">Tiempos por etapa</div>
+    <div class="tab" id="tb_lm" onclick="ver('lm')">Lotes por mes</div>
     <div class="tab" id="tb_rend" onclick="ver('rend')">Rendimiento</div>
     <div class="tab" id="tb_prod" onclick="ver('prod')">Productividad</div>
     <div class="tab" id="tb_rp" onclick="ver('rp')">Rechazos</div>
@@ -169,6 +171,9 @@
     <div class="card"><h2>Promedio por producto</h2><div class="tabla-wrap" id="ltProm"></div></div>
     <div class="card"><h2>Lote por lote</h2><div class="tabla-wrap" id="ltLista"></div></div>
   </div>
+
+  <!-- ================= LOTES POR MES (cálculo y gráficos en lotes.js) ================= -->
+  <div id="p_lm" class="hide"></div>
 
   <!-- ================= RENDIMIENTO ================= -->
   <div id="p_rend" class="hide">
@@ -398,18 +403,19 @@ function perCsv(){
 
 function ver(t){
   ACT = t;
-  ['ale','aud','wip','lote','lt','rend','prod','rp','ws','qp','cotas','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
+  ['ale','aud','wip','lote','lt','lm','rend','prod','rp','ws','qp','cotas','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
   if (t === 'cotas' && !COTAS.length) cargarCotas();
   if (t === 'wip' && !WIP) cargarWip();
   if (t === 'aud' && !AUD_OK) cargarAud();
   if (t === 'lt' && !LT) cargarLt();
+  if (t === 'lm') BFLotes.mostrar($('p_lm'), rpc);
   if (t === 'rend' && !REND) cargarRend();
   if (t === 'prod' && !PROD) cargarProd();
   if (t === 'qp' && !QP) cargarQp();
   if (t === 'rp' && !RP) cargarRp();
   if (t === 'ws' && !WS) cargarWs();
   if (t === 'per' && !PER) cargarPer();
-  $('famFila').classList.toggle('hide', t === 'per');   // Personal no tiene productos: sin filtro de familia
+  $('famFila').classList.toggle('hide', t === 'per' || t === 'lm');   // Personal no tiene productos y Lotes por mes es solo de implantes: sin filtro de familia
 }
 
 /* ---------------- Familia: Implantes / Componentes / Instrumental ----------------
