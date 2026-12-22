@@ -8,11 +8,10 @@
 (function () {
   var INICIO = '2026-06-01';   // antes de esta fecha no hay movimientos cargados
   var SECTORES = ['Mecanizado', 'Lavado Primario', 'Control de Calidad', 'Lavado Grueso', 'Blasting', 'Lavado Final', 'Envasado'];
-  var REF = { 'Mecanizado': { min: 15, max: 20, impl: 200 } };   // referencia esperada (solo Mecanizado por ahora)
   var MESL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
   var ES_IMPLANTE = /^(monopieza|hex[aá]gono|compresivo|cono morse)/i;
-  var CSS = '.bl{--a:var(--series-1,#2a78d6);--t1:var(--text-primary,#0b0b0b);--t2:var(--text-secondary,#52514e);--ln:var(--border,#e2e8f0);--sf:var(--surface-1,#fff);--ref:#1f9d57;--av:#d97706}' +
+  var CSS = '.bl{--a:var(--series-1,#2a78d6);--t1:var(--text-primary,#0b0b0b);--t2:var(--text-secondary,#52514e);--ln:var(--border,#e2e8f0);--sf:var(--surface-1,#fff);--av:#d97706}' +
     '.bl .bl-c{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:14px 16px;min-width:0;margin-bottom:12px}' +
     '.bl h3{margin:0 0 2px;font-size:16px;color:var(--t1)}.bl p{margin:0 0 10px;font-size:12.5px;color:var(--t2)}' +
     '.bl .bl-top{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:flex-start}' +
@@ -30,7 +29,7 @@
     '.bl .bl-mx button.on{border:2px solid var(--t1)}.bl .bl-mx button.par{border:1px dashed var(--t2)}.bl .bl-mx button.par.on{border:2px solid var(--t1)}.bl .bl-mx button.cero{color:var(--av);border-color:var(--av)}' +
     '.bl .bl-mx tr.on th button{background:var(--a);color:#fff}.bl .bl-mx td.pr{font-weight:700;font-size:15px;color:var(--t1)}' +
     '.bl .bl-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:12px}.bl .bl-k .bl-c{margin:0}' +
-    '.bl .bl-k .l{font-size:12.5px;color:var(--t2)}.bl .bl-k .n{font-size:28px;font-weight:700;color:var(--t1);line-height:1.25}.bl .bl-k .s{font-size:12.5px;color:var(--t2)}.bl .bl-k .s b{color:var(--ref)}.bl .bl-k .s i{font-style:normal;font-weight:700;color:var(--av)}' +
+    '.bl .bl-k .l{font-size:12.5px;color:var(--t2)}.bl .bl-k .n{font-size:28px;font-weight:700;color:var(--t1);line-height:1.25}.bl .bl-k .s{font-size:12.5px;color:var(--t2)}' +
     '.bl .bl-g{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px}' +
     '.bl svg{display:block;width:100%;height:auto}.bl svg text{font-size:12px;fill:var(--t2)}.bl svg text.v{fill:var(--t1);font-weight:600;font-size:14px}' +
     '.bl .bl-m{cursor:pointer}.bl .bl-m:hover .h{fill:var(--a);fill-opacity:.07}' +
@@ -93,15 +92,12 @@
       }).join('') + '</tbody></table></div>';
   }
 
-  /* Columnas por mes con la zona de referencia (verde) y el promedio, rotulados a la derecha */
-  function columnas(meses, campo, promedio, ref, ancho) {
+  /* Columnas por mes con el promedio rotulado a la derecha */
+  function columnas(meses, campo, promedio, ancho) {
     var W = Math.max(300, Math.min(760, ancho)), H = 250, mr = ancho < 480 ? 72 : 88, iw = W - mr, t = 24, b = 26, base = H - b, ih = base - t;
-    var lo = ref ? ref[0] : null, hi = ref ? ref[1] : null;
-    var max = Math.max.apply(null, meses.map(function (m) { return m[campo] || 0; }).concat(hi || 0, promedio || 0, 1)) * 1.05, paso = iw / Math.max(meses.length, 1), bw = Math.min(56, paso * 0.62);
+    var max = Math.max.apply(null, meses.map(function (m) { return m[campo] || 0; }).concat(promedio || 0, 1)) * 1.05, paso = iw / Math.max(meses.length, 1), bw = Math.min(56, paso * 0.62);
     var y = function (v) { return base - ih * v / max; }, g = '';
-    var yr = ref ? (y(lo) + y(hi)) / 2 + 4 : null, yp = promedio ? y(promedio) + 4 : null;
-    if (ref && promedio && Math.abs(yr - yp) < 30) yp = yp <= yr ? yr - 30 : yr + 30;
-    if (ref) g += lo === hi ? '<line x1="0" x2="' + iw + '" y1="' + y(lo) + '" y2="' + y(lo) + '" style="stroke:var(--ref)" stroke-width="2"/>' : '<rect x="0" y="' + y(hi) + '" width="' + iw + '" height="' + (y(lo) - y(hi)) + '" style="fill:var(--ref);fill-opacity:.2"/>';
+    var yp = promedio ? y(promedio) + 4 : null;
     g += meses.map(function (m, i) {
       var v = m[campo], cx = paso * i + paso / 2, top = y(v || 0), on = m.mes === MESSEL;
       return '<g class="bl-m" data-mes="' + m.mes + '"><rect class="h" x="' + paso * i + '" y="0" width="' + paso + '" height="' + H + '" fill="transparent"/>' +
@@ -112,8 +108,7 @@
     g += meses.map(function (m, i) {   // los números van arriba de todo, con borde del color del fondo para que ninguna línea los tape
       return '<text class="v" pointer-events="none" x="' + (paso * i + paso / 2) + '" y="' + (y(m[campo] || 0) - 7) + '" text-anchor="middle" style="paint-order:stroke;stroke:var(--sf);stroke-width:5px;stroke-linejoin:round">' + n0(m[campo]) + '</text>'; }).join('');
     g += '<line x1="0" x2="' + iw + '" y1="' + base + '" y2="' + base + '" style="stroke:var(--ln)"/>';
-    if (ref) g += '<text x="' + (iw + 8) + '" y="' + (yr - 5) + '" style="fill:var(--ref);font-weight:600">Referencia</text><text x="' + (iw + 8) + '" y="' + (yr + 9) + '" style="fill:var(--ref);font-weight:600">' + (lo === hi ? lo : lo + ' a ' + hi) + '</text>';
-    if (promedio) g += '<text x="' + (iw + 8) + '" y="' + (yp - (ref ? 5 : 5)) + '">Promedio</text><text x="' + (iw + 8) + '" y="' + (yp + 9) + '" class="v" style="font-size:12px">' + n0(promedio) + '</text>';
+    if (promedio) g += '<text x="' + (iw + 8) + '" y="' + (yp - 5) + '">Promedio</text><text x="' + (iw + 8) + '" y="' + (yp + 9) + '" class="v" style="font-size:12px">' + n0(promedio) + '</text>';
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img">' + g + '</svg>';
   }
 
@@ -131,26 +126,25 @@
     }).join('') + '</svg>';
   }
 
-  function indicadores(D, ref, hoy) {
+  function indicadores(D, hoy) {
     var comp = D.meses.filter(function (x) { return x.completo; }), ult = comp[comp.length - 1], act = D.meses[D.meses.length - 1], dia = hoy.slice(8, 10);
     var k = function (l, n, s) { return '<div class="bl-c"><div class="l">' + l + '</div><div class="n">' + n + '</div><div class="s">' + s + '</div></div>'; };
     var h = k('Promedio por mes', n0(D.promLotes) + ' lotes', comp.length ? 'de ' + mesL(comp[0].mes) + ' a ' + mesL(ult.mes) : 'faltan meses completos');
     if (ult) {
-      var est = ref ? (ult.n < ref.min ? '<i>debajo de la referencia (' + ref.min + ' a ' + ref.max + ')</i>' : ult.n > ref.max ? '<i>arriba de la referencia (' + ref.min + ' a ' + ref.max + ')</i>' : '<b>dentro de la referencia (' + ref.min + ' a ' + ref.max + ')</b>')
-        : (function (d) { return d === 0 ? 'igual que el promedio' : Math.abs(d) + (d > 0 ? ' más' : ' menos') + ' que el promedio'; })(Math.round(ult.n - D.promLotes));
+      var d = Math.round(ult.n - D.promLotes), est = d === 0 ? 'igual que el promedio' : Math.abs(d) + (d > 0 ? ' más' : ' menos') + ' que el promedio';
       h += k(may(mesL(ult.mes)) + ' (último mes completo)', ult.n + ' lotes', est);
     }
     if (act && !act.completo) {
       var ant = ult ? ult.lotes.filter(function (l) { return l.inicio.slice(8, 10) <= dia; }).length : null;
       h += k(may(mesL(act.mes)) + ' hasta hoy', act.n + ' lotes', ant == null ? '' : 'en ' + mesL(ult.mes) + ', a la misma altura: ' + ant);
     }
-    return '<div class="bl-k">' + h + k('Implantes por lote', n0(D.promImpl), ult && ult.impl ? 'en ' + mesL(ult.mes) + ': ' + n0(ult.impl) + (ref ? ' · referencia ' + ref.impl : '') : (ref ? 'referencia ' + ref.impl : 'promedio de todos los lotes')) + '</div>';
+    return '<div class="bl-k">' + h + k('Implantes por lote', n0(D.promImpl), ult && ult.impl ? 'en ' + mesL(ult.mes) + ': ' + n0(ult.impl) : 'promedio de todos los lotes') + '</div>';
   }
 
   var SEL = 'Mecanizado', MESSEL = null, MODO = 'n';
   function render(host, mov, prodOk) {
     if (!document.getElementById('blCss')) { var st = document.createElement('style'); st.id = 'blCss'; st.textContent = CSS; document.head.appendChild(st); }
-    var hoy = hoyAR(), R = calcular(mov, hoy, prodOk), D = R[SEL], filtrado = prodOk && mov.some(function (r) { return ES_IMPLANTE.test(r.producto || '') && !prodOk(r.producto); }), ref = filtrado ? null : REF[SEL], an = host.clientWidth || 1000, col = an < 800 ? an - 34 : an * 0.6 - 42;
+    var hoy = hoyAR(), R = calcular(mov, hoy, prodOk), D = R[SEL], an = host.clientWidth || 1000, col = an < 800 ? an - 34 : an * 0.6 - 42;
     var meses = []; SECTORES.forEach(function (s) { R[s].meses.forEach(function (x) { if (meses.indexOf(x.mes) < 0) meses.push(x.mes); }); }); meses.sort();
     if (!meses.length) { host.innerHTML = '<p>No hay lotes registrados.</p>'; return; }
     var buscar = function (q) { return D.meses.filter(function (x) { return x.mes === q; })[0]; };
@@ -160,9 +154,9 @@
     host.innerHTML = '<div class="bl"><div class="bl-c"><div class="bl-top"><div><h3>' + (esImpl ? 'Implantes por lote, por sector y mes' : 'Lotes por mes en cada sector') + '</h3><p>Más oscuro = más ' + (esImpl ? 'implantes por lote' : 'lotes') + ' para ese sector. Tocá un casillero para ver el detalle abajo.</p></div>' +
       '<div class="bl-tg"><button type="button" data-modo="n" aria-pressed="' + !esImpl + '">Lotes</button><button type="button" data-modo="impl" aria-pressed="' + esImpl + '">Implantes por lote</button></div></div>' + cuadro(R, meses, hoy, an < 800) +
       '<p style="margin:8px 0 0">Solo implantes. Cada lote cuenta una vez, en el mes en que arranca en el sector. El promedio ' + (esImpl ? 'incluye todos los lotes.' : 'usa solo meses completos.') + '</p></div>' +
-      '<h3 style="margin:18px 0 10px;font-size:18px">' + SEL + '</h3>' + indicadores(D, ref, hoy) +
+      '<h3 style="margin:18px 0 10px;font-size:18px">' + SEL + '</h3>' + indicadores(D, hoy) +
       '<div class="bl-g"><div class="bl-c"><h3>' + (esImpl ? 'Implantes por lote, mes a mes' : 'Lotes por mes') + '</h3><p>Punteado: mes incompleto. Tocá una barra para elegir el mes.</p>' +
-      (esImpl ? columnas(D.meses, 'impl', D.promImpl, ref ? [ref.impl, ref.impl] : null, col) : columnas(D.meses, 'n', D.promLotes, ref ? [ref.min, ref.max] : null, col)) + '</div>' +
+      (esImpl ? columnas(D.meses, 'impl', D.promImpl, col) : columnas(D.meses, 'n', D.promLotes, col)) + '</div>' +
       '<div class="bl-c"><h3>De qué tamaño son los lotes</h3><p>Cantidad de lotes según sus implantes. Oscuro: ' + mesL(m.mes) + '.</p>' + tamanos(D, m, an < 800 ? an - 34 : an * 0.4 - 42) + '</div></div>' +
       '<div class="bl-c"><h3>' + may(mesL(m.mes)) + ' ' + m.mes.slice(0, 4) + ': ' + m.n + (m.n === 1 ? ' lote' : ' lotes') + (m.impl ? ', ' + n0(m.impl) + ' implantes en promedio' : '') + '</h3>' +
       (m.n ? '<div class="bl-w bl-ls"><table><thead><tr><th>Lote</th><th>Producto</th><th>Medida</th><th>Arrancó</th><th class="r">Implantes</th></tr></thead><tbody>' +
