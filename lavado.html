@@ -68,20 +68,41 @@ window.BIOFIX_CAMBIOS = ['movimientos', 'hoja:Lavado Primario', 'hoja:Abrillanta
 
 /* 18/11/2026: las observaciones no se pueden agrandar (se desfasaba el formulario) */
 textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;}
+
+/* Panel lateral de ingresos desde afuera */
+#ingFondo{position:fixed;inset:0;background:rgba(15,23,42,.35);z-index:99990;display:none;}
+#ingPanel{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:100%;background:#fff;z-index:99991;padding:18px;overflow-y:auto;box-shadow:-6px 0 20px rgba(15,23,42,.15);visibility:hidden;transform:translateX(100%);transition:transform .18s,visibility .18s;}
+.ing-abierto #ingFondo{display:block;}
+.ing-abierto #ingPanel{visibility:visible;transform:none;}
+.ing-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;}
+.ing-x{border:1px solid #cbd5e1;background:#fff;border-radius:6px;min-height:44px;padding:0 16px;font-size:14px;font-weight:600;cursor:pointer;}
+.ing-tabs{display:flex;gap:6px;margin-bottom:12px;}
+.ing-tabs button{flex:1;min-height:46px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;font-size:13px;font-weight:700;color:#475569;cursor:pointer;}
+.ing-tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff;}
+#ingPanel .ing-card{display:none;margin:0;}#ingPanel .ing-card.on{display:block;}
+#ingPanel .grid-3{grid-template-columns:1fr;}
+#ingPanel select,#ingPanel input{min-height:44px;font-size:15px;}
+#ingPanel .btn-submit{width:100%;min-height:50px;font-size:16px;}
+#ingMsg{font-size:14px;font-weight:700;border-radius:6px;padding:10px 12px;margin-bottom:12px;display:none;}
+@media(prefers-reduced-motion:reduce){#ingPanel{transition:none;}}
 </style>
 </head>
 <body>
-<div class="container">
-  <div style="display:flex; justify-content:space-between; align-items:center;">
-  <h1 style="margin:0;">Lavado Primario</h1>
-</div>
-
-
-  <div class="card" style="border-color:#fbbf24; background:#fffbeb;">
-    <h2 style="color:#92400e;">0. Ingreso de Tapones desde Afuera (MP / HI / HE)</h2>
+<!-- 23/12/2026: los ingresos desde afuera van en un panel al costado (mismos campos y mismo guardado que antes) -->
+<div id="ingFondo" onclick="ingPanel(false)"></div>
+<aside id="ingPanel" role="dialog" aria-label="Ingreso desde afuera">
+  <div class="ing-top"><h1 style="margin:0;">Ingreso desde afuera</h1><button type="button" class="ing-x" onclick="ingPanel(false)">Cerrar</button></div>
+  <div class="ing-tabs">
+    <button type="button" data-t="tapon" onclick="ingVer('tapon')">Tapones</button>
+    <button type="button" data-t="comp" onclick="ingVer('comp')">Componentes</button>
+    <button type="button" data-t="basal" onclick="ingVer('basal')">Monopieza Basal</button>
+  </div>
+  <div id="ingMsg" role="status"></div>
+  <div class="card ing-card" data-ing="tapon" style="border-color:#fbbf24; background:#fffbeb;">
+    <h2 style="color:#92400e;">Tapones (MP / HI / HE)</h2>
     <p style="font-size:12px; color:var(--mut); margin:-6px 0 12px 0;">
       Los tapones no se producen acá: registrá acá qué llegó (tipo, lote y cantidad) y quedan
-      directo en la cola "Esperando Lavado Primario" de abajo, como cualquier otra pieza.
+      directo en la cola "Esperando Lavado Primario" de la pantalla principal, como cualquier otra pieza.
     </p>
     <div class="grid-3">
       <div>
@@ -108,8 +129,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   </div>
 
 
-  <div class="card" style="border-color:#86efac; background:#f0fdf4;">
-    <h2 style="color:#166534;">0b. Ingreso de Componentes e Instrumental</h2>
+  <div class="card ing-card" data-ing="comp" style="border-color:#86efac; background:#f0fdf4;">
+    <h2 style="color:#166534;">Componentes e Instrumental</h2>
     <div class="grid-3">
       <div>
         <label>Producto</label>
@@ -142,11 +163,11 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   </div>
 
 
-  <div class="card" style="border-color:#c4b5fd; background:#f5f3ff;">
-    <h2 style="color:#5b21b6;">0c. Ingreso de Monopieza Basal desde Afuera</h2>
+  <div class="card ing-card" data-ing="basal" style="border-color:#c4b5fd; background:#f5f3ff;">
+    <h2 style="color:#5b21b6;">Monopieza Basal</h2>
     <p style="font-size:12px; color:var(--mut); margin:-6px 0 12px 0;">
       Las Monopieza Basal no salen de Mecanizado: registrá acá lo que llegó (tetón, medida, lote y cantidad)
-      y queda en la cola "Esperando Lavado Primario" de abajo.
+      y queda en la cola "Esperando Lavado Primario" de la pantalla principal.
     </p>
     <div class="grid-3">
       <div>
@@ -182,6 +203,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       <button class="btn-submit" id="btnIngresoBasal" style="background:#7c3aed;" onclick="registrarIngresoBasal()">Registrar Ingreso</button>
     </div>
   </div>
+</aside>
+
+<div class="container">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+  <h1 style="margin:0;">Lavado Primario</h1>
+  <button type="button" class="btn-submit" id="btnAbrirIngreso" style="margin:0 0 12px; min-height:44px;" onclick="ingPanel(true)">+ Ingreso desde afuera</button>
+</div>
 
 
   <div class="card" style="border-color:#93c5fd; background:#f0f9ff;">
@@ -944,7 +972,26 @@ function refrescarTodo(silencioso) {
   }
 
 
+  /* Panel lateral de ingresos desde afuera */
+  function ingPanel(abrir) {
+    document.body.classList.toggle('ing-abierto', abrir);
+    ingAviso_('');
+  }
+  function ingVer(cual) {
+    [].forEach.call(document.querySelectorAll('.ing-card'), function (c) { c.classList.toggle('on', c.getAttribute('data-ing') === cual); });
+    [].forEach.call(document.querySelectorAll('.ing-tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-t') === cual); });
+    ingAviso_('');
+  }
+  function ingAviso_(t, ok) {
+    var m = document.getElementById('ingMsg');
+    m.textContent = t || '';
+    m.style.display = t ? 'block' : 'none';
+    m.style.background = ok ? '#dcfce7' : '#fee2e2';
+    m.style.color = ok ? '#166534' : '#991b1b';
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') ingPanel(false); });
   function msg(t, ok){
+    if (document.body.classList.contains('ing-abierto')) ingAviso_(t, ok);   // el aviso también se ve en el panel
     var m = document.getElementById('msg');
     m.textContent = t;
     m.style.color = ok ? '#15803d' : '#b91c1c';
@@ -1433,6 +1480,7 @@ function finalizarBorrador(f){
   }
 
 window.onload = function() {
+  ingVer('tapon');
   ingCompPintarCombo_();
   ingBasPintarMedidas_();
   cargarInicial();
