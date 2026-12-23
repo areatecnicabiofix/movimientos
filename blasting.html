@@ -674,7 +674,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   }
   function cargarControlLote(){
     google.script.run
-      .withSuccessHandler(function(ctrl){ if (ctrl) renderControlLote(ctrl); else { CTRL_ACTUAL = null; document.getElementById('indControl').innerHTML = ''; } })
+      .withSuccessHandler(function(ctrl){ if (ctrl) renderControlLote(ctrl); else { CTRL_ACTUAL = null; document.getElementById('indControl').innerHTML = ''; marcarEnControl_(); } })
       .withFailureHandler(function(e){ document.getElementById('indControl').innerHTML = '<p style="color:#b91c1c;font-size:12px;">'+esc_(errMsg_(e))+'</p>'; })
       .bndControlEnCurso();
   }
@@ -685,7 +685,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     var htmlCompletos='';
     if (BND_COMPLETOS && BND_COMPLETOS.length){
       htmlCompletos = BND_COMPLETOS.map(function(L,i){
-        return '<div class="card" style="border-color:#86efac; background:#f0fdf4; margin-bottom:14px;">'+
+        return '<div class="card" data-clave="'+esc_(claveLote_(L))+'" style="border-color:#86efac; background:#f0fdf4; margin-bottom:14px;">'+
           '<h2 style="color:#15803d;">✅ Lote 100% blastinado — listo para Control</h2>'+
           '<p style="font-size:13px; color:#166534; margin:0 0 10px;"><b>'+esc_(L.producto)+' · '+esc_(L.medida)+'</b> ('+esc_(L.lote)+') — <b>'+esc_(L.cantidad)+' blastinadas</b></p>'+
           '<button class="btn btn-final" id="bctl_'+i+'" style="background:#0284c7;width:100%;" onclick="iniciarControlLote('+i+')">🔍 Iniciar Control de '+esc_(L.lote)+'</button>'+
@@ -701,6 +701,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         ? ''
         : '<div class="card" style="border-color:#fca5a5; background:#fef2f2;"><h2 style="color:#b91c1c;">No hay lotes en blasting</h2><p style="font-size:13px; color:#7f1d1d; margin:0;">No hay lotes esperando blastinar. En la pestaña <b>Blasting</b> tiene que haber un lote en <b>PARA BLASTING</b>.</p></div>';
       document.getElementById('indZona').innerHTML = htmlPausadas_() + htmlCompletos + avisoSinLotes;
+      marcarEnControl_();
       return;
     }
     var opts='<option value="">— Elegí el lote en blasting —</option>'+BND_LOTES.map(function(x,i){
@@ -722,6 +723,22 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         '</div>'+
         '<div style="margin-top:8px;"><span id="imsg" style="font-size:13px;"></span></div>'+
       '</div>';
+    marcarEnControl_();
+  }
+  /* 23/12/2026: el lote que ya está en control no se vuelve a ofrecer en "listo para Control",
+   * y en la tabla de progreso figura "En control". */
+  function claveLote_(x){
+    return [x.producto, x.medida, x.lote].map(function(t){ return String(t == null ? '' : t).replace(/\s+/g,' ').trim().toLowerCase(); }).join('|');
+  }
+  function marcarEnControl_(){
+    var k = CTRL_ACTUAL ? claveLote_(CTRL_ACTUAL) : null;
+    Array.prototype.forEach.call(document.querySelectorAll('#indZona .card[data-clave]'), function(c){
+      c.style.display = (c.getAttribute('data-clave') === k) ? 'none' : '';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#listaInd td[data-completo]'), function(td){
+      var esta = td.getAttribute('data-completo') === k;
+      td.textContent = esta ? (CTRL_ACTUAL.enPausa ? '⏸ Control en pausa' : '🔍 En control') : '✅ 100% blastinado — pasa a Control';
+    });
   }
   function iniciarControlLote(i){
     var L=BND_COMPLETOS[i]; if(!L) return;
@@ -840,6 +857,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
   function renderControlLote(ctrl){
     CTRL_ACTUAL = ctrl || null;
+    marcarEnControl_();
     if (!ctrl) { document.getElementById('indControl').innerHTML = ''; return; }
     var enPausa = !!ctrl.enPausa;
     var estadoTxt = enPausa ? '⏸ CONTROL EN PAUSA' : '🔍 CONTROL EN CURSO';
@@ -997,13 +1015,14 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     if(!arr || !arr.length){ c.innerHTML='<p class="hint">No hay lotes en blasting.</p>'; return; }
     var filas=arr.map(function(L){
       var pedido=L.pedido||0, hecho=L.hecho||0, enProc=L.enProceso||0;
-      var estado, color;
-      if(pedido>0 && hecho>=pedido && enProc===0){ estado='✅ 100% blastinado — pasa a Control'; color='#0369a1'; }
+      var estado, color, completo='';
+      if(pedido>0 && hecho>=pedido && enProc===0){ estado='✅ 100% blastinado — pasa a Control'; color='#0369a1'; completo=' data-completo="'+esc_(claveLote_(L))+'"'; }
       else if(enProc>0){ estado='⏳ '+enProc+' en proceso'; color='#1d4ed8'; }
       else { estado='En blasting'; color='#64748b'; }
-      return '<tr><td>'+esc_(L.lote||'')+'</td><td>'+esc_(L.producto||'')+'</td><td>'+esc_(L.medida||'')+'</td><td style="text-align:right;font-weight:700;white-space:nowrap;">'+hecho+' / '+pedido+'</td><td style="color:'+color+';font-weight:600;">'+estado+'</td></tr>';
+      return '<tr><td>'+esc_(L.lote||'')+'</td><td>'+esc_(L.producto||'')+'</td><td>'+esc_(L.medida||'')+'</td><td style="text-align:right;font-weight:700;white-space:nowrap;">'+hecho+' / '+pedido+'</td><td'+completo+' style="color:'+color+';font-weight:600;">'+estado+'</td></tr>';
     }).join('');
     c.innerHTML='<div class="tabla-scroll"><table><thead><tr><th>Lote</th><th>Producto</th><th>Medida</th><th>Blastinado</th><th>Estado del lote</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
+    marcarEnControl_();
   }
 
 
