@@ -151,29 +151,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
 
   <div id="tabGrueso">
-    <!-- Ingreso de destornilladores a Lavado Grueso (los componentes NO entran acá) -->
-    <div class="card" style="border-color:#86efac; background:#f0fdf4;">
-      <h2 style="color:#15803d;">Ingreso de destornilladores</h2>
-      <div class="grid-3">
-        <div><label>Destornillador</label><select id="gi_prod" onchange="gi_actualizarMedida_()"><option value="">— Seleccionar —</option></select></div>
-        <div><label>Cantidad</label><input id="gi_cant" type="number" min="1"></div>
-        <div><label>Lote</label><input id="gi_lote" placeholder="Ej: 1043"></div>
-      </div>
-      <div class="grid-3" style="margin-top:12px;">
-        <div>
-          <label>Responsable</label>
-          <select id="gi_resp"><option value="">— Seleccionar —</option><option>Lourdes Deasis</option><option>Gabriela Goritz</option></select>
-        </div>
-        <div id="gi_medWrap" style="display:none;"><label>Medida</label><input id="gi_med" readonly style="background:#f1f5f9; font-weight:700;"></div>
-        <div style="display:flex; align-items:flex-end; justify-content:flex-end;">
-          <button class="btn" id="gi_btn" style="background:#16a34a; margin:0;" onclick="gi_ingresar()">Ingresar</button>
-        </div>
-      </div>
-      <div id="gi_msg" style="font-size:13px; margin-top:6px;"></div>
-    </div>
-
     <div class="card" style="border-color:#93c5fd; background:#f0f9ff;">
-      <h2>1. Seleccionar lote (desde Control de Calidad o componente / destornillador ingresado)</h2>
+      <h2>1. Seleccionar lote</h2>
       <div class="grid-3">
         <div><label>Lotes disponibles</label><select id="g_combo" onchange="g_sel()"><option value="">Cargando lotes...</option></select></div>
         <div><label>Cantidad disponible</label><div id="g_disp" class="badge-stock">0 u.</div></div>
@@ -992,43 +971,6 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   function f_esComponente_(producto) { var n = f_norm_(producto); return F_COMPONENTES.concat(F_INSTRUMENTAL, F_INSTRUMENTAL_VIEJO).some(function (p) { return f_norm_(p) === n; }); }
   function f_esTapon_(producto) { var n = f_norm_(producto); return f_esComponente_(producto) || F_TAPON_PRODUCTOS.some(function (p) { return f_norm_(p) === n; }); }
 
-  /* ---- NUEVO: ingreso de componentes y destornilladores (pestaña Lavado Grueso) ----
-   * Usa lfIngresoComponente (servidor), que deja todo en "LAVADO GRUESO - PARA LAVADO GRUESO".
-   * Después del Lavado Grueso: componentes -> Lavado Final · destornilladores -> Depósito Componente. */
-  function gi_pintarCombo_() {
-    var s = document.getElementById('gi_prod');
-    if (!s || s.options.length > 1) return;
-    // Solo destornilladores: los componentes se ingresan en Lavado Primario
-    F_INSTRUMENTAL.forEach(function (c) { var o = document.createElement('option'); o.value = c; o.textContent = c; s.appendChild(o); });
-  }
-  function gi_actualizarMedida_() {
-    var p = val_('gi_prod');
-    var med = F_INSTRUMENTAL_MED[p] || '';
-    setVal_('gi_med', med);
-    document.getElementById('gi_medWrap').style.display = med ? '' : 'none';
-  }
-  function gi_ingresar() {
-    var d = { producto: val_('gi_prod'), cantidad: val_('gi_cant'), lote: val_('gi_lote').trim(), responsable: val_('gi_resp') };
-    if (F_INSTRUMENTAL_MED[d.producto]) d.medida = F_INSTRUMENTAL_MED[d.producto];
-    if (!d.producto) { msg('gi_msg', 'Elegí el destornillador.', false); return; }
-    if (!(entero_(d.cantidad) > 0)) { msg('gi_msg', 'La cantidad tiene que ser un número entero mayor a 0.', false); return; }
-    if (!d.lote) { msg('gi_msg', 'Completá el lote.', false); return; }
-    if (!d.responsable) { msg('gi_msg', 'Elegí el responsable.', false); return; }
-    var btn = document.getElementById('gi_btn');
-    if (btn.disabled) return;
-    btn.disabled = true; msg('gi_msg', 'Registrando…', true);
-    google.script.run
-      .withSuccessHandler(function (r) {
-        btn.disabled = false;
-        msg('gi_msg', (r && r.msg) || 'Ingreso registrado.', true);
-        setVal_('gi_cant', ''); setVal_('gi_lote', '');
-        if (window.BIOFIX_LAVADOS_INVALIDAR) window.BIOFIX_LAVADOS_INVALIDAR();
-        g_cargar(true);   // refresca la lista sin borrar el lote que se estaba cargando
-      })
-      .withFailureHandler(function (e) { btn.disabled = false; msg('gi_msg', textoError_(e), false); })
-      .lfIngresoComponente(d);
-  }
-
   /* Tapones / componentes: se registran SOLOS como Final (sin pasos, sin conductímetro
    * y SIN grupo). Se muestra el campo Rechazadas y se ocultan el grupo y "Registrar Grupo Completo". */
   function f_actualizarModoTapon_() {
@@ -1338,7 +1280,6 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     try {
       actualizarFecha_();
       f_renderPasos();
-      gi_pintarCombo_();
       f_actualizarModoTapon_();
       ggRestaurarEstado();
       lfRestaurarEstado();
