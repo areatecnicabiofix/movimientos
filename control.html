@@ -264,6 +264,28 @@ window.BIOFIX_CACHE = ['ctlObtenerTolerancias'];</script>
   .prom.fuera{ color:#b91c1c; }
   .prom.vacio{ color:#94a3b8; font-weight:400; }
   .tabla-scroll{ overflow-x:auto; }
+  /* 23/12/2026: cuadro con todo lo cargado (muestras x cotas) */
+  .cuadro-btn{ border:0; background:none; padding:10px 0; color:#0369a1; font-size:12px; font-weight:700; cursor:pointer; }
+  .cuadro-btn span{ color:var(--mut); font-weight:400; }
+  .cuadro-btn:hover{ text-decoration:underline; }
+  .cuadro-caja{ overflow-x:auto; }
+  .cuadro-pag{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 6px; font-size:12px; color:var(--mut); }
+  .cuadro-pag button{ min-width:44px; height:34px; padding:0 8px; border:0; border-radius:6px; background:none; color:#475569; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums; }
+  .cuadro-pag button:hover{ background:#f0f9ff; }
+  .cuadro-pag button.on{ background:#e0f2fe; color:#0369a1; font-weight:700; }
+  .cuadro-pag button.fuera{ color:#b91c1c; font-weight:700; }
+  .cuadro-pag button:disabled{ color:#cbd5e1; background:none; cursor:default; }
+  .cuadro{ width:100%; border-collapse:separate; border-spacing:0; font-size:12px; font-variant-numeric:tabular-nums; }
+  .cuadro th, .cuadro td{ border-bottom:1px solid #f1f5f9; text-align:center; padding:0; white-space:nowrap; background:#fff; }
+  .cuadro thead th{ position:sticky; top:0; z-index:2; padding:4px; color:#475569; font-size:12px; border-bottom:1px solid #cbd5e1; }
+  .cuadro tbody th, .cuadro thead th:first-child, .cuadro tfoot th{ position:sticky; left:0; z-index:1; padding:0 8px 0 0; color:var(--mut); font-size:11px; font-weight:400; text-align:left; }
+  .cuadro thead th:first-child, .cuadro tfoot th{ z-index:3; }
+  .cuadro td button{ display:block; width:100%; min-width:44px; height:28px; border:0; background:none; font:inherit; color:#334155; cursor:pointer; padding:0 3px; }
+  .cuadro td button:hover{ background:#f0f9ff; }
+  .cuadro td.vacia button{ color:#cbd5e1; }
+  .cuadro td.fuera button{ color:#b91c1c; font-weight:700; }
+  .cuadro tfoot th, .cuadro tfoot td{ position:sticky; bottom:0; height:30px; border-top:1px solid #cbd5e1; border-bottom:0; color:#334155; font-weight:700; }
+  .cuadro tfoot td{ z-index:2; } .cuadro tfoot td.fuera{ color:#b91c1c; }
   .yo-bar{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#fff7ed; border:2px solid #fb923c; border-radius:10px; padding:10px 14px; margin:12px 0 16px 0; }
   .yo-bar label{ margin:0; font-size:14px; color:#9a3412; }
   .yo-bar select{ width:auto; min-width:200px; font-size:15px; font-weight:700; padding:7px 10px; border:1px solid #fb923c; }
@@ -985,6 +1007,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
           '<thead><tr><th style="width:40px;">Cota</th><th>Muestra</th><th>Nominal / Tolerancia</th><th>Valor</th><th>Cargadas</th><th>Promedio</th></tr></thead>'+
           '<tbody>'+filasCoa+'</tbody>'+
         '</table></div>'+
+        (cantidadVacia ? '' : '<button type="button" class="cuadro-btn" id="cuadroBtn_'+f+'" onclick="verCuadro(\''+f+'\')"></button><div id="cuadro_'+f+'"></div>')+
         '<div style="margin-top:10px;"><label>Observaciones</label><input id="tobs_'+f+'" value="'+escAttr_(valObs_(f, b))+'" oninput="marcarObs(\''+f+'\')"></div>'+
         '<div style="display:flex; gap:8px; justify-content:space-between; align-items:center; margin-top:10px; flex-wrap:wrap;">'+
           '<div style="display:flex; gap:8px; align-items:center;">'+
@@ -1005,7 +1028,71 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       if (!(Number(b.cantidadOriginal) > 0)) return;
       var letrasDeEsteLote = letrasComponente_(b) || ((b.letrasCota && b.letrasCota.length) ? b.letrasCota : LETRAS_COA);
       letrasDeEsteLote.forEach(function(l){ cargarMuestra(f, l, false); });
+      pintarCuadro_(f);
     });
+  }
+
+  /* ---------- Cuadro de lo cargado: una fila por muestra, una columna por cota ---------- */
+  var CUADRO_ABIERTO = {};   // se recuerda qué lotes lo tienen abierto, para que el refresco automático no lo cierre
+  var CUADRO_PAG = {}, POR_PAG = 10;   // de a 10 muestras, para que no quede largo
+  function paginaCuadro(f, p) { CUADRO_PAG[f] = p; pintarCuadro_(f); }
+  function verCuadro(f) { CUADRO_ABIERTO[f] = !CUADRO_ABIERTO[f]; pintarCuadro_(f); }
+  function pintarCuadro_(f) {
+    var btn = document.getElementById('cuadroBtn_'+f), cont = document.getElementById('cuadro_'+f);
+    if (!btn || !cont) return;
+    var letras = letrasDeLote_(f), tam = TAM_MUESTRA[f] || 0, cargadas = 0;
+    letras.forEach(function (l) { ((MUESTRAS[f] && MUESTRAS[f][l]) || []).forEach(function (m) { if (!slotVacio_(m)) cargadas++; }); });
+    btn.innerHTML = (CUADRO_ABIERTO[f] ? 'Ocultar lo cargado' : 'Ver lo cargado') + ' <span>(' + cargadas + ' de ' + (tam * letras.length) + ')</span>';
+    btn.setAttribute('aria-expanded', CUADRO_ABIERTO[f] ? 'true' : 'false');
+    if (!CUADRO_ABIERTO[f]) { cont.innerHTML = ''; return; }
+    var caja = cont.querySelector('.cuadro-caja'), sx = caja ? caja.scrollLeft : 0;
+    function estaMal(l, i) {
+      var m = ((MUESTRAS[f] && MUESTRAS[f][l]) || [])[i];
+      return !slotVacio_(m) && (esCeroInvalido_(f, l, m.v) || estadoValor_(specDe_(f, l), m.v) === 'fuera');
+    }
+    var paginas = Math.max(1, Math.ceil(tam / POR_PAG)), pag = Math.min(CUADRO_PAG[f] || 0, paginas - 1);
+    var desde = pag * POR_PAG, hasta = Math.min(tam, desde + POR_PAG), nav = '';
+    if (paginas > 1) {
+      var ir = function (p, t, clase, extra) { return '<button type="button" class="' + clase + '" onclick="paginaCuadro(\''+f+'\','+p+')"' + extra + '>' + t + '</button>'; };
+      nav = '<div class="cuadro-pag">' + ir(pag - 1, '‹', '', ' aria-label="Muestras anteriores"' + (pag === 0 ? ' disabled' : ''));
+      for (var p = 0; p < paginas; p++) {
+        var a = p * POR_PAG, z = Math.min(tam, a + POR_PAG), mal = false;
+        for (var q = a; q < z && !mal; q++) mal = letras.some(function (l) { return estaMal(l, q); });
+        nav += ir(p, (z === a + 1 ? z : (a + 1) + '–' + z), (p === pag ? 'on' : '') + (mal ? ' fuera' : ''), (p === pag ? ' aria-current="true"' : '') + (mal ? ' title="Hay valores fuera de tolerancia"' : ''));
+      }
+      nav += ir(pag + 1, '›', '', ' aria-label="Muestras siguientes"' + (pag === paginas - 1 ? ' disabled' : '')) + '</div>';
+    }
+    var h = '<tr><th>Muestra</th>' + letras.map(function (l) {
+      var s = specDe_(f, l), lim = (s && s.tipo !== 'ok' && s.min != null && s.max != null) ? ': de ' + fmt3_(s.min) + ' a ' + fmt3_(s.max) : '';
+      return '<th title="Cota ' + l + lim + '">' + l + '</th>';
+    }).join('') + '</tr>';
+    var filas = '';
+    for (var i = desde; i < hasta; i++) {
+      filas += '<tr><th>N° ' + (i + 1) + '</th>' + letras.map(function (l) {
+        var m = ((MUESTRAS[f] && MUESTRAS[f][l]) || [])[i], vacia = slotVacio_(m);
+        var mal = estaMal(l, i);
+        return '<td class="' + (vacia ? 'vacia' : mal ? 'fuera' : '') + '"><button type="button" onclick="irDesdeCuadro(\''+f+'\',\''+l+'\','+i+')"' +
+          ' title="Cota ' + l + ', muestra N° ' + (i + 1) + (vacia ? ': sin cargar' : (m.r ? ' (' + escAttr_(m.r) + ')' : '')) + '">' +
+          (vacia ? '·' : escAttr_(String(m.v).replace('.', ','))) + '</button></td>';
+      }).join('') + '</tr>';
+    }
+    var pie = '<tr><th>' + (paginas > 1 ? 'Promedio total' : 'Promedio') + '</th>' + letras.map(function (l) {
+      var p = document.getElementById('qprom_'+l+'_'+f);
+      return '<td class="' + (p && p.classList.contains('fuera') ? 'fuera' : p && p.classList.contains('ok') ? 'ok' : '') + '">' + (p ? p.textContent.replace(' · ', '<br>') : '—') + '</td>';
+    }).join('') + '</tr>';
+    cont.innerHTML = nav +
+      '<div class="cuadro-caja"><table class="cuadro"><thead>' + h + '</thead><tbody>' + filas + '</tbody><tfoot>' + pie + '</tfoot></table></div>';
+    caja = cont.querySelector('.cuadro-caja'); caja.scrollLeft = sx;
+  }
+  // Desde el cuadro: lleva la fila de esa cota a esa muestra, lista para escribir
+  function irDesdeCuadro(f, l, idx) {
+    var inp = document.getElementById('qval_'+l+'_'+f);
+    if (!inp) return;
+    if (inp.disabled) { msg('Elegí primero el responsable de este lote.', false); return; }
+    irAMuestra_(f, l, idx);
+    MANUAL[f+'|'+l] = true;   // para que al enfocar no salte a la primera vacía
+    inp.focus();
+    if (inp.select) inp.select();
   }
 
   function otrosHtml_(otros) {
@@ -1054,6 +1141,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       cnt.className = 'muestra-cnt ' + (completos >= tam ? 'completo' : 'incompleto');
     }
     actualizarPromedio_(f, l);
+    pintarCuadro_(f);
   }
 
   function elegirResponsableLote(f) {
@@ -1158,6 +1246,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     };
     marcarCelda_(f, l, idx);
     marcarOpcion_(f, l, idx);
+    CUADRO_PAG[f] = Math.floor(idx / POR_PAG);   // el cuadro sigue a la muestra que se está cargando
     actualizarContadorCota_(f, l);
     marcarSucio(f);
   }
