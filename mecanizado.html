@@ -208,6 +208,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     document.getElementById('tabBtnMec').className = m ? 'tab active' : 'tab';
     document.getElementById('tabBtnPrc').className = m ? 'tab' : 'tab active';
     if (!m) {
+      PCP_IR = loteAbrir ? String(loteAbrir).trim() : '';
       prcActualizar();
       pcpActualizar(loteAbrir ? function(){
         pcpSeleccionarPorLote(loteAbrir);
@@ -891,11 +892,32 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     .mecPendientes();
   prcRefrescarEnControl();
 }
+  /* 23/12/2026: el lote que ya está en control no se vuelve a ofrecer para empezar.
+   * Vale para las piezas de producción (pasos 1 y 2) y para las de prueba (pasos 3 y 4). */
+  var PRC_EN = {}, PCP_EN = {}, PCP_IR = '';
+  function ctlClave_(x){
+    return [x.producto, x.medida, x.lote].map(function(t){ return String(t == null ? '' : t).toLowerCase().replace(/,/g,'.').replace(/\s+/g,' ').trim(); }).join('|');
+  }
+  function ctlEnControl_(lista){
+    var o = {};
+    (lista || []).forEach(function(b){
+      var sub = String(b.subestado || '').trim().toLowerCase();
+      if (!sub || sub === 'en control') o[ctlClave_(b)] = true;
+    });
+    return o;
+  }
+  // Rearma una lista desplegable sin perder el lote que ya estaba elegido (si todavía se puede elegir)
+  function ctlRepintar_(idCombo, datos, poblar, seleccionar){
+    var c = document.getElementById(idCombo), it = c.value === '' ? null : datos[c.value], idx = c.value;
+    poblar();
+    if (it && Array.prototype.some.call(c.options, function(o){ return o.value === idx; })) { c.value = idx; seleccionar(); }
+  }
   function prcPoblarCombo(){
     var combo = document.getElementById('prcCombo');
     if (!PRC_DATA.length) { combo.innerHTML = '<option value="">No hay lotes esperando control</option>'; prcLimpiarCampos(); return; }
     combo.innerHTML = '<option value="">— Seleccioná un lote —</option>' +
-      PRC_DATA.map(function(x,i){ return '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')'; }).join('');
+      PRC_DATA.map(function(x,i){ return PRC_EN[ctlClave_(x)] ? '' : '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')</option>'; }).join('');
+    if (combo.options.length === 1) combo.innerHTML = '<option value="">Los lotes en máquina ya están en control (ver abajo)</option>';
     prcLimpiarCampos();
   }
   function prcSeleccionar(){
@@ -1127,6 +1149,8 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
   }
 
   function prcRenderEnControl(lista){
+    PRC_EN = ctlEnControl_(lista);
+    if (PRC_DATA.length) ctlRepintar_('prcCombo', PRC_DATA, prcPoblarCombo, prcSeleccionar);
     document.getElementById('prcCntEnControl').textContent = lista.length;
     var cont = document.getElementById('prcListaEnControl');
     if (!lista.length) { cont.innerHTML = '<p class="empty">No hay lotes en control de piezas.</p>'; return; }
@@ -1267,7 +1291,8 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     var combo = document.getElementById('pcpCombo');
     if (!PCP_DATA.length) { combo.innerHTML = '<option value="">No hay piezas de prueba esperando control</option>'; pcpLimpiarCampos(); return; }
     combo.innerHTML = '<option value="">— Seleccioná un lote —</option>' +
-      PCP_DATA.map(function(x,i){ return '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')'; }).join('');
+      PCP_DATA.map(function(x,i){ return PCP_EN[ctlClave_(x)] ? '' : '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')</option>'; }).join('');
+    if (combo.options.length === 1) combo.innerHTML = '<option value="">Las piezas de prueba ya están en control (ver abajo)</option>';
     pcpLimpiarCampos();
   }
   function pcpSeleccionar(){
@@ -1279,9 +1304,20 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     document.getElementById('pcpTxtLote').value     = it.lote || '';
     document.getElementById('pcpDisponible').textContent = (it.disponible || 0) + ' u.';
   }
+  // Se llegó con "Controlar piezas de prueba ▶" y ese lote ya está en control: se va directo a su tarjeta (paso 4)
+  function pcpIrSiEstaEnControl_(lista){
+    var ir = PCP_IR; PCP_IR = '';
+    if (!ir) return;
+    if (!(lista || []).some(function(b){ return String(b.lote).trim() === ir && PCP_EN[ctlClave_(b)]; })) {
+      if (document.getElementById('pcpCombo').value === '') pcpSeleccionarPorLote(ir);
+      return;
+    }
+    setTimeout(function(){ var c = document.getElementById('pcpCardEnControl'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 400);
+  }
   function pcpSeleccionarPorLote(lote){
     for (var i = 0; i < PCP_DATA.length; i++){
       if (String(PCP_DATA[i].lote).trim() === String(lote).trim()){
+        if (PCP_EN[ctlClave_(PCP_DATA[i])]) return;   // ya está en control
         document.getElementById('pcpCombo').value = i;
         pcpSeleccionar();
         return;
@@ -1310,6 +1346,9 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
       .prcListarEnControl(true);
   }
  function pcpRenderEnControl(lista){
+    PCP_EN = ctlEnControl_(lista);
+    if (PCP_DATA.length) ctlRepintar_('pcpCombo', PCP_DATA, pcpPoblarCombo, pcpSeleccionar);
+    pcpIrSiEstaEnControl_(lista);
     document.getElementById('pcpCntEnControl').textContent = lista.length;
     var cont = document.getElementById('pcpListaEnControl');
     if (!lista.length) { cont.innerHTML = '<p class="empty">No hay piezas de prueba en control.</p>'; return; }
