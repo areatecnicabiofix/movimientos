@@ -94,6 +94,30 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     </div>
   </div>
 
+  <!-- ===== F-PRO-018-01: Monitoreo de SALIDA del área (23/12/2026: separado de "Finalizar lote") ===== -->
+  <div class="panel panel-dp oculto" id="panelDpSalida">
+    <h2>Diferenciales de presión — Monitoreo de salida <span style="font-weight:400; color:var(--mut);">(F-PRO-018-01)</span></h2>
+    <div id="dpSalidaOk" class="dp-ok oculto"></div>
+    <div id="dpSalidaPend">
+      <p class="hint" id="dpSalidaTxt">Registralo al salir del área, al final del día. No cierra ningún lote: lo que está en curso queda guardado y mañana seguís.</p>
+      <div id="dpSalidaTarde" class="aviso-warn" style="margin-bottom:12px;">⚠ Todavía no está registrada la salida de hoy.</div>
+      <button class="btn btn-dp" id="dpS_abrir" onclick="dpAbrirSalida(true)">Salir del área: cargar monitoreo de salida</button>
+      <div id="dpSalidaForm" class="oculto">
+        <div class="grid-fila">
+          <div><label>Entrada vestuario (Pa)</label><input id="dpS_vest" type="number" step="0.1" value="4" oninput="dpRevisar_('dpS')"></div>
+          <div><label>Entrada de lavado (Pa)</label><input id="dpS_lav" type="number" step="0.1" value="2" oninput="dpRevisar_('dpS')"></div>
+          <div><label>Entrada de envasado (Pa)</label><input id="dpS_env" type="number" step="0.1" value="2" oninput="dpRevisar_('dpS')"></div>
+          <div><label>Realizado por</label><input class="dp-fijo dp-realizado" value="Miguel Gomez" readonly></div>
+          <div><label>Verificado por</label><input class="dp-fijo dp-verificado" value="Lourdes Deasis" readonly></div>
+          <div style="grid-column:span 2;"><label>Observaciones</label><input id="dpS_obs" type="text" value="Sin anomalías"></div>
+        </div>
+        <div id="dpS_aviso" class="aviso-warn"></div>
+        <button class="btn btn-dp" id="dpS_btn" onclick="dpRegistrarSalidaArea()">Registrar monitoreo de salida</button>
+        <button class="btn" style="background:#fff; color:#475569; border:1px solid var(--bx); margin-top:8px;" onclick="dpAbrirSalida(false)">Todavía no salgo</button>
+      </div>
+    </div>
+  </div>
+
   <div class="panel panel-lote">
     <label>Lote</label>
     <select id="loteSelect" onchange="cargarDetalle()" disabled>
@@ -114,22 +138,6 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   </div>
 
   <div class="oculto" id="zonaAcciones">
-    <!-- ===== F-PRO-018-01: Monitoreo de SALIDA (se registra al finalizar el lote) ===== -->
-    <div class="panel panel-dp">
-      <h2>Diferenciales de presión — Monitoreo de salida <span style="font-weight:400; color:var(--mut);">(una vez por día, al finalizar el primer lote)</span></h2>
-      <div id="dpSalidaOk" class="dp-ok oculto"></div>
-      <div id="dpSalidaForm">
-      <div class="grid-fila">
-        <div><label>Entrada vestuario (Pa)</label><input id="dpS_vest" type="number" step="0.1" value="4" oninput="dpRevisar_('dpS')"></div>
-        <div><label>Entrada de lavado (Pa)</label><input id="dpS_lav" type="number" step="0.1" value="2" oninput="dpRevisar_('dpS')"></div>
-        <div><label>Entrada de envasado (Pa)</label><input id="dpS_env" type="number" step="0.1" value="2" oninput="dpRevisar_('dpS')"></div>
-        <div><label>Realizado por</label><input class="dp-fijo dp-realizado" value="Miguel Gomez" readonly></div>
-        <div><label>Verificado por</label><input class="dp-fijo dp-verificado" value="Lourdes Deasis" readonly></div>
-        <div style="grid-column:span 2;"><label>Observaciones</label><input id="dpS_obs" type="text" value="Sin anomalías"></div>
-      </div>
-      <div id="dpS_aviso" class="aviso-warn"></div>
-      </div>
-    </div>
     <button class="btn" id="btnGuardar" onclick="finalizarLote()">Finalizar lote (Primario + Secundario)</button>
     <p class="estado-guardado" id="estadoGuardado"></p>
   </div>
@@ -183,9 +191,10 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   /* =====================================================================
    * F-PRO-018-01 — Diferenciales de presión
    * Entrada: una vez por día, antes de poder elegir un lote.
-   * Salida: UNA vez por día, junto con el primer "Finalizar lote" del día.
-   *   04/11/2026: si ya se registró hoy no se vuelve a pedir; los lotes que se
-   *   finalizan después solo se suman a la columna "Lotes" de la salida de hoy.
+   * Salida: UNA vez por día, al salir del área, con su propio botón.
+   *   23/12/2026: ya no depende de "Finalizar lote". Salir no cierra ningún lote: lo que está
+   *   en curso queda guardado y se sigue al día siguiente (que vuelve a pedir la entrada).
+   *   Si un lote se finaliza después de registrada la salida, se suma a los lotes de esa salida.
    * ===================================================================== */
   var DP_MIN = 2, DP_MAX = 4, DP_OBS_OK = 'Sin anomalías';
   var DP_ENTRADA_FECHA = '';   // fecha (dd/MM/yyyy) en que se confirmó la entrada
@@ -243,11 +252,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       ok.textContent = '✓ Monitoreo de entrada registrado hoy a las ' + e.hora + ' — Vestuario ' + e.vestuario +
         ' Pa · Lavado ' + e.lavado + ' Pa · Envasado ' + e.envasado + ' Pa (' + (e.observaciones || DP_OBS_OK) + ')';
       document.getElementById('loteSelect').disabled = false;
+      document.getElementById('panelDpSalida').classList.remove('oculto'); dpAvisoTarde_();
     } else {
       DP_ENTRADA_FECHA = '';
       document.getElementById('dpEntradaForm').classList.remove('oculto');
       document.getElementById('dpEntradaOk').classList.add('oculto');
       document.getElementById('loteSelect').disabled = true;
+      document.getElementById('panelDpSalida').classList.add('oculto');
     }
   }
 
@@ -255,16 +266,64 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   function dpSalidaOk_() { return !!(DP_SALIDA && DP_SALIDA.fecha === hoyTxt_()); }
   function dpMostrarSalida_(s) {
     DP_SALIDA = (s && s.fecha === hoyTxt_()) ? s : null;
-    var ok = document.getElementById('dpSalidaOk'), form = document.getElementById('dpSalidaForm');
+    var ok = document.getElementById('dpSalidaOk'), pend = document.getElementById('dpSalidaPend');
     if (DP_SALIDA) {
-      form.classList.add('oculto');
+      pend.classList.add('oculto');
       ok.classList.remove('oculto');
-      ok.textContent = '✓ Monitoreo de salida de hoy ya registrado a las ' + s.hora + ' — Vestuario ' + s.vestuario +
-        ' Pa · Lavado ' + s.lavado + ' Pa · Envasado ' + s.envasado + ' Pa. No hace falta cargarlo de nuevo: este lote se suma solo.';
+      ok.textContent = '✓ Monitoreo de salida registrado hoy a las ' + s.hora + ' — Vestuario ' + s.vestuario +
+        ' Pa · Lavado ' + s.lavado + ' Pa · Envasado ' + s.envasado + ' Pa. Los lotes en curso siguen abiertos: mañana se registra la entrada y se continúa.';
     } else {
-      form.classList.remove('oculto');
+      pend.classList.remove('oculto');
       ok.classList.add('oculto');
     }
+    dpAvisoTarde_();
+  }
+  function dpAbrirSalida(abrir) {
+    document.getElementById('dpSalidaForm').classList.toggle('oculto', !abrir);
+    document.getElementById('dpS_abrir').classList.toggle('oculto', abrir);
+  }
+  // A partir de las 15 h recuerda que falta la salida
+  function dpAvisoTarde_() {
+    document.getElementById('dpSalidaTarde').style.display = (dpEntradaOk_() && !dpSalidaOk_() && new Date().getHours() >= 15) ? 'block' : 'none';
+  }
+
+  // Lotes trabajados hoy en esta tablet: van a la columna "Lotes" de la salida
+  function dpLotesHoy_() {
+    try { var g = JSON.parse(localStorage.getItem('dpLotesHoy') || 'null'); if (g && g.fecha === hoyTxt_()) return g.lotes || []; } catch (e) {}
+    return [];
+  }
+  function dpNombreLote_(clave) {
+    var l = LOTES.filter(function (x) { return x.clave === clave; })[0];
+    return l ? (l.sistema + '-' + l.lote) : clave;
+  }
+  function dpAnotarLote_(clave) {
+    var n = dpNombreLote_(clave), L = dpLotesHoy_();
+    if (!n || L.indexOf(n) >= 0) return;
+    L.push(n);
+    try { localStorage.setItem('dpLotesHoy', JSON.stringify({ fecha: hoyTxt_(), lotes: L })); } catch (e) {}
+  }
+
+  function dpRegistrarSalidaArea() {
+    if (!dpExigirEntrada_()) return;
+    if (dpSalidaOk_()) { mostrarMsg('La salida de hoy ya está registrada.', false); return; }
+    if (FINALIZANDO) { mostrarMsg('Esperá a que termine de finalizar el lote.', false); return; }
+    var r = dpLeer_('dpS');
+    if (r.error) { mostrarMsg(r.error, false); return; }
+    if (timerGuardado) guardarAhora();   // lo último que se tipeó también queda en la planilla
+    if (CLAVE_ACTUAL) dpAnotarLote_(CLAVE_ACTUAL);
+    r.datos.lote = dpLotesHoy_().join(', ');
+    var btn = document.getElementById('dpS_btn');
+    btn.disabled = true; btn.textContent = 'Registrando...';
+    google.script.run.withSuccessHandler(function (res) {
+      btn.disabled = false; btn.textContent = 'Registrar monitoreo de salida';
+      dpAbrirSalida(false);
+      mostrarMsg(((res && res.msg) || 'Monitoreo de salida registrado.') + ' Los lotes en curso siguen abiertos.', true);
+      dpCargarEstado_();
+    }).withFailureHandler(function (err) {
+      btn.disabled = false; btn.textContent = 'Registrar monitoreo de salida';
+      mostrarMsg('No se pudo registrar la salida: ' + textoError_(err), false);
+      mostrarDiag('dpRegistrarSalida -> ' + textoError_(err));
+    }).dpRegistrarSalida(r.datos);
   }
 
   function dpCargarEstado_(callback) {
@@ -542,6 +601,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         if (r && r.finalizado) {
           estadoGuardado(r.mensaje, '');
         } else {
+          dpAnotarLote_(payload.clave);
           estadoGuardado('✓ Guardado en la planilla a las ' + r.hora + ' (' + r.hojaPrim + (r.hojaSec ? ' / ' + r.hojaSec : '') + ')', 'ok');
         }
       }
@@ -582,17 +642,9 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     if (!filasSecundario.length) { mostrarMsg('No hay medidas de Secundario para guardar.', false); return; }
     if (faltaSec) { mostrarMsg('Secundario: falta cantidad u operario. Lo cargado ya está en la planilla; el lote sigue abierto.', false); return; }
 
-    // Monitoreo de salida (F-PRO-018-01): una vez por día. Si ya está registrado hoy,
-    // no se piden los valores de nuevo: solo se suma este lote a la salida de hoy.
-    var salida;
-    if (dpSalidaOk_()) {
-      salida = { datos: { soloLote: true } };
-    } else {
-      salida = dpLeer_('dpS');
-      if (salida.error) { mostrarMsg('Monitoreo de salida: ' + salida.error, false); return; }
-    }
-    var l = LOTES.filter(function (x) { return x.clave === clave; })[0];
-    salida.datos.lote = l ? (l.sistema + '-' + l.lote) : clave;
+    // Finalizar cierra el lote, no es la salida del área. Si la salida de hoy ya está registrada,
+    // el lote se suma a esa salida; si no, queda anotado y va cuando se registre.
+    var loteTxt = dpNombreLote_(clave), sumarASalida = dpSalidaOk_();
 
     clearTimeout(timerGuardado); timerGuardado = null;
     guardadoPendiente = null;
@@ -602,26 +654,23 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     btn.disabled = true;
     btn.textContent = 'Finalizando...';
     google.script.run.withSuccessHandler(function (res) {
-      btn.textContent = 'Registrando monitoreo de salida...';
-      google.script.run.withSuccessHandler(function (rs) {
+      dpAnotarLote_(clave);
+      function listo(texto, ok) {
         btn.disabled = false;
         btn.textContent = 'Finalizar lote (Primario + Secundario)';
         FINALIZANDO = false;
-        mostrarMsg(res + ' · ' + ((rs && rs.msg) || 'Monitoreo de salida registrado.'), true);
+        mostrarMsg(texto, ok);
         document.getElementById('loteSelect').value = '';
         limpiar();
-        dpCargarEstado_();   // la salida de hoy queda como registrada (no se vuelve a pedir)
+        dpCargarEstado_();
         cargarLotes();
-      }).withFailureHandler(function (err) {
-        btn.disabled = false;
-        btn.textContent = 'Finalizar lote (Primario + Secundario)';
-        FINALIZANDO = false;
-        mostrarMsg(res + ' — PERO no se pudo registrar el monitoreo de salida: ' + textoError_(err), false);
-        mostrarDiag('dpRegistrarSalida -> ' + textoError_(err) + ' (el lote SÍ quedó finalizado; avisá a técnica para cargar la salida a mano)');
-        document.getElementById('loteSelect').value = '';
-        limpiar();
-        cargarLotes();
-      }).dpRegistrarSalida(salida.datos);
+      }
+      if (!sumarASalida) { listo(res + ' · Cuando salgas del área, registrá el monitoreo de salida.', true); return; }
+      google.script.run.withSuccessHandler(function () { listo(res, true); })
+        .withFailureHandler(function (err) {
+          mostrarDiag('dpRegistrarSalida -> ' + textoError_(err) + ' (el lote SÍ quedó finalizado; avisá a técnica para sumarlo a la salida de hoy)');
+          listo(res + ' — PERO no se pudo sumar el lote a la salida de hoy: ' + textoError_(err), false);
+        }).dpRegistrarSalida({ soloLote: true, lote: loteTxt });
     }).withFailureHandler(function (err) {
       btn.disabled = false;
       btn.textContent = 'Finalizar lote (Primario + Secundario)';
@@ -646,6 +695,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       }
     });
 
+    setInterval(dpAvisoTarde_, 60000);
     dpCargarEstado_(function () {
       cargarLotes(function (lista) {
         var m = buscarLotePorTexto_(lista, LOTE_INICIAL);
