@@ -145,6 +145,24 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   <div id="diag"></div>
 </div>
 
+<!-- Al finalizar un lote sin la salida de hoy: se registra en el mismo paso si ya salen del área -->
+<div id="dpFinal" class="oculto" style="position:fixed; inset:0; z-index:9000; background:rgba(15,23,42,0.45); overflow:auto; padding:16px;">
+  <div class="panel panel-dp" style="max-width:640px; margin:6vh auto 0; background:#fff;">
+    <h2>¿Ya salís del área?</h2>
+    <p class="hint" style="font-size:13px;">Falta el monitoreo de salida de hoy. Si ya salís, revisá los valores y se registra junto con el cierre del lote <b id="dpF_lote"></b>.</p>
+    <div class="grid-fila">
+      <div><label>Entrada vestuario (Pa)</label><input id="dpF_vest" type="number" step="0.1" value="4" oninput="dpRevisar_('dpF')"></div>
+      <div><label>Entrada de lavado (Pa)</label><input id="dpF_lav" type="number" step="0.1" value="2" oninput="dpRevisar_('dpF')"></div>
+      <div><label>Entrada de envasado (Pa)</label><input id="dpF_env" type="number" step="0.1" value="2" oninput="dpRevisar_('dpF')"></div>
+      <div style="grid-column:1 / -1;"><label>Observaciones</label><input id="dpF_obs" type="text" value="Sin anomalías"></div>
+    </div>
+    <div id="dpF_aviso" class="aviso-warn"></div>
+    <button class="btn btn-dp" id="dpF_si" onclick="dpFinalElegir('si')">Sí: finalizar lote y registrar salida</button>
+    <button class="btn" id="dpF_no" style="margin-top:8px;" onclick="dpFinalElegir('no')">No, sigo envasando: solo finalizar lote</button>
+    <button class="btn" id="dpF_volver" style="background:#fff; color:#475569; border:1px solid var(--bx); margin-top:8px;" onclick="dpFinalElegir('')">Volver sin finalizar</button>
+  </div>
+</div>
+
 <div id="msg"></div>
 
 <script>
@@ -622,7 +640,19 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   }
 
   /* ---------- FINALIZAR ---------- */
-  function finalizarLote() {
+  function dpFinalElegir(op) {
+    var datos = null;
+    if (op === 'si') {
+      var r = dpLeer_('dpF');
+      if (r.error) { mostrarMsg(r.error, false); return; }
+      datos = r.datos;
+    }
+    document.getElementById('dpFinal').classList.add('oculto');
+    if (op) finalizarLote({ salida: datos });
+  }
+
+  // eleccion: lo que se respondió en "¿Ya salís del área?" ({salida: datos o null})
+  function finalizarLote(eleccion) {
     var clave = document.getElementById('loteSelect').value;
     if (!clave) { mostrarMsg('Elegí un lote primero.', false); return; }
     if (!dpExigirEntrada_()) return;
@@ -645,6 +675,12 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     // Finalizar cierra el lote, no es la salida del área. Si la salida de hoy ya está registrada,
     // el lote se suma a esa salida; si no, queda anotado y va cuando se registre.
     var loteTxt = dpNombreLote_(clave), sumarASalida = dpSalidaOk_();
+    if (!sumarASalida && !eleccion) {
+      document.getElementById('dpF_lote').textContent = loteTxt;
+      document.getElementById('dpFinal').classList.remove('oculto');
+      return;
+    }
+    var salidaNueva = (!sumarASalida && eleccion && eleccion.salida) || null;
 
     clearTimeout(timerGuardado); timerGuardado = null;
     guardadoPendiente = null;
@@ -664,6 +700,15 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         limpiar();
         dpCargarEstado_();
         cargarLotes();
+      }
+      if (salidaNueva) {
+        salidaNueva.lote = dpLotesHoy_().join(', ') || loteTxt;
+        google.script.run.withSuccessHandler(function () { listo(res + ' · Salida del área registrada.', true); })
+          .withFailureHandler(function (err) {
+            mostrarDiag('dpRegistrarSalida -> ' + textoError_(err) + ' (el lote SÍ quedó finalizado; registrá la salida desde el panel de arriba)');
+            listo(res + ' — PERO no se pudo registrar la salida del área: ' + textoError_(err), false);
+          }).dpRegistrarSalida(salidaNueva);
+        return;
       }
       if (!sumarASalida) { listo(res + ' · Cuando salgas del área, registrá el monitoreo de salida.', true); return; }
       google.script.run.withSuccessHandler(function () { listo(res, true); })
