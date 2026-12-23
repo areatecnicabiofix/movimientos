@@ -85,6 +85,13 @@
   .det-cab button { font-size:18px; line-height:1; padding:4px 10px; }
   .det .tblwrap { max-height:65vh; }
   .det tfoot td { font-weight:700; border-top:1px solid var(--border); }
+  /* 23/12/2026: estimador de tiempo de Mecanizado */
+  .est { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .est label { display:flex; flex-direction:column; gap:4px; color:var(--text-secondary); font-size:12.5px; }
+  .est input { width:120px; }
+  .est-res { display:flex; flex-wrap:wrap; gap:10px 34px; margin-top:14px; }
+  .est-res b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .est-res span { color:var(--text-secondary); font-size:12.5px; }
   .hint-clic { color:var(--text-muted); font-size:12px; margin:-6px 0 8px; }
 </style>
 </head>
@@ -465,7 +472,7 @@ const ORDEN_ETAPA = ['Mecanizado','Lavado Primario','Abrillantado','Vaporeado','
 function etapaDe(r){ return r.grupo==='Lavado' ? (r.subetapa||'Lavado') : (r.grupo==='Envasado (Sala Blanca)' ? 'Sala Blanca (envasado)' : r.grupo); }
 const porOrdenEtapa = (a,b) => { const i=ORDEN_ETAPA.indexOf(a.label), j=ORDEN_ETAPA.indexOf(b.label); return (i<0?99:i)-(j<0?99:j); };
 const TABS = [
-  ['general','Todos los sectores'], ['lotes','Lotes por mes'], ['prod','Por implante y medida'], ['mec','Mecanizado'], ['qc','Control de Calidad'], ['blast','Blasting'],
+  ['general','Todos los sectores'], ['lotes','Lotes por mes'], ['prod','Por implante y medida'], ['mec','Mecanizado'], ['mpp','Minutos por pieza'], ['qc','Control de Calidad'], ['blast','Blasting'],
   ['lp','Lavado primario'], ['lg','Lavado Grueso'], ['lf','Lavado Final'], ['wip','En proceso']
 ];
 
@@ -590,6 +597,85 @@ function vMec(v){
   chBarrasH($('m5'), [{label:'Rechazo calidad',value:re},{label:'Setup',value:su},{label:'Excedente',value:ex}].filter(r=>r.value>0), {color:'var(--series-2)', share:true});
   tabla($('m6'), [{t:'Operario',k:'responsable'},{t:'Producto',k:'producto'},{t:'Cierres',k:'cierres',n:1},{t:'Días',k:'dias',n:1},{t:'Buenas',k:'buenas',n:1},{t:'Rechazo',k:'rechazo',n:1},{t:'Setup',k:'setup',n:1},{t:'Excedente',k:'excedente',n:1},{t:'Min/pieza',k:'min_pieza',n:1,dec:2},{t:'Piezas/hora',k:'pz_hora',n:1,dec:1},{t:'Horas',k:'horas',n:1,dec:1}],
     mec.slice().sort((a,b)=>b.buenas-a.buenas));
+}
+
+/* --- 23/12/2026: Minutos por pieza (rpc graficos_min_pieza = vista pbi.mecanizado_tiempos, la misma de Power BI) ---
+   Cargado = el que se carga al cerrar el lote. Real = horas de jornada desde que arrancó el lote hasta el cierre total / piezas buenas.
+   Muestra todos los lotes desde el 18/08/2026: no usa el período de arriba, sí el producto. */
+let MPP=null, MPP_T=0, MPP_EST={p:'Monopieza',m:'',c:'200'};
+const JORNADA_H=9;
+function vMpp(v){
+  if(MPP && Date.now()-MPP_T<300000){ pintarMpp(v); return; }
+  if(MPP) pintarMpp(v); else v.innerHTML='<div class="empty">Cargando…</div>';
+  sb.rpc('graficos_min_pieza').then(r=>{
+    if(TAB!=='mpp') { if(!r.error){ MPP=r.data||[]; MPP_T=Date.now(); } return; }
+    if(r.error){ if(!MPP) v.innerHTML='<div class="msg">No se pudieron cargar los minutos por pieza: '+esc(r.error.message||r.error)+'</div>'; return; }
+    MPP=r.data||[]; MPP_T=Date.now(); if(!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.est'))) pintarMpp(v);
+  });
+}
+const mppReal = a => { const ok=a.filter(r=>r.estado==='OK'), b=sum(ok,r=>r.buenas_con_real); return b>0?sum(ok,r=>r.minutos_reales)/b:null; };
+const mppCarg = a => { const c=a.filter(r=>num(r.min_pieza_cargado)>0), q=sum(c,r=>r.piezas_maquinadas); return q>0?sum(c,r=>num(r.min_pieza_cargado)*num(r.piezas_maquinadas))/q:null; };
+const fmtHs = min => { const h=Math.floor(min/60), m=Math.round(min-h*60); return m===60?(h+1)+' h':h+' h'+(m?' '+m+' min':''); };
+const COLS_MPP=[{t:'Cierre',k:r=>ddmm(r.fecha)},{t:'Lote',k:r=>String(r.lote_codigo||'').replace(/^lote\s+/i,'')},{t:'Producto',k:'producto'},{t:'Medida',k:'medida'},{t:'Buenas',k:'piezas_buenas',n:1},{t:'Descartadas',k:'piezas_descartadas',n:1},
+  {t:'Min/pieza cargado',k:'min_pieza_cargado',n:1,dec:2},{t:'Min/pieza real',k:'min_pieza_real',n:1,dec:2},{t:'Horas reales',k:r=>r.minutos_reales==null?null:r.minutos_reales/60,n:1,dec:1},{t:'Aprovechamiento',k:r=>r.aprovechamiento==null?null:r.aprovechamiento*100,n:1,suf:'%'},{t:'Estado',k:r=>r.estado==='OK'?'':r.estado}];
+function pintarMpp(v){
+  const T=MPP.filter(r=>r.fecha>='2026-08-18'), D=T.filter(r=>prodOk(r.producto)), OK=D.filter(r=>r.estado==='OK'), REV=D.filter(r=>r.estado==='Revisar horario');
+  const real=mppReal(OK), carg=mppCarg(OK.length?OK:D), minR=sum(OK,r=>r.minutos_reales), minM=sum(OK,r=>r.minutos_maquina);
+  v.innerHTML = '<p class="hint-clic" style="margin:0 0 10px">Lotes de Mecanizado cerrados desde el 18/08/2026. No usa el período de arriba, sí el producto.</p>'
+    + kpis([['Sale una pieza cada (cargado)', carg==null?'—':fmt(carg,2)+' min'],['Tiempo real por pieza buena', real==null?'—':fmt(real,2)+' min'],['Aprovechamiento de la jornada', minR?fmt(100*minM/minR)+' %':'—'],['Horas de jornada sin producir', minR?fmt((minR-minM)/60)+' de '+fmt(minR/60):'—']])
+    + grid('<div class="card c12"><p class="title">¿Cuánto tarda un lote?</p><p class="desc">Según lo que tardó de verdad cada medida. Jornada de '+JORNADA_H+' horas (7 a 16).</p><div class="est"><label>Producto<select id="eP"></select></label><label>Medida<select id="eM"></select></label><label>Piezas buenas<input id="eC" type="number" min="1" step="1" inputmode="numeric"></label></div><div class="est-res" id="eR"></div></div>')
+    + grid(card('t1','c12','Minutos por pieza, por medida','La línea que separa los dos puntos es el tiempo que se va en preparación, paradas y piezas descartadas. Tocá una medida para ver sus lotes.'))
+    + grid(card('t2','c12','Aprovechamiento de la jornada, por semana','De las horas que el lote estuvo en máquina, qué parte se usó cortando piezas. Por semana de cierre.'))
+    + grid(card('t3','c12','Lotes','"Revisar horario": la hora de inicio o de fin cargada da más rápido de lo que corta la máquina, así que no entra en los promedios.'+(REV.length?' Hay '+REV.length+'.':'')));
+  estimador(T);
+  const filas=[...groupBy(D.filter(r=>r.estado==='OK'||num(r.min_pieza_cargado)>0),r=>r.producto+'|'+r.medida).entries()].map(([k,a])=>({k,prod:a[0].producto,med:a[0].medida,a,ok:a.filter(r=>r.estado==='OK').length,c:mppCarg(a),r:mppReal(a)})).filter(f=>f.c).sort((x,y)=>String(x.prod).localeCompare(String(y.prod))||ordenMedida_(x.med,y.med));
+  const varios=new Set(filas.map(f=>f.prod)).size>1;
+  chMancuerna($('t1'), filas.map(f=>({label:varios?f.prod+' '+f.med:f.med, a:f.c, b:f.r, rows:f.a, n:f.ok})));
+  const sem=[...groupBy(OK,r=>r.semana).entries()].sort((a,b)=>a[0]<b[0]?-1:1); const datos=[];
+  if(sem.length){ const m=new Map(sem); for(let d=new Date(sem[0][0]+'T12:00:00'), f=new Date(sem[sem.length-1][0]+'T12:00:00'); d<=f; d.setDate(d.getDate()+7)){ const k=isoLocal(d), a=m.get(k); datos.push({label:ddmm(k), rows:a||[], values:[a?100*sum(a,r=>r.minutos_maquina)/sum(a,r=>r.minutos_reales):null]}); } }
+  chLinea($('t2'), datos, {name:'Aprovechamiento',suf:'%',avg:true,avgValue:minR?100*minM/minR:null,sinDato:'sin lotes cerrados',tipExtra:d=>`<br><span class="k">Lotes:</span> ${d.rows.length}`,onClick:d=>verDetalle('Lotes cerrados en la semana del '+d.label,null,d.rows,COLS_MPP)});
+  tabla($('t3'), COLS_MPP, D.slice().sort((a,b)=>a.fecha<b.fecha?1:a.fecha>b.fecha?-1:String(b.lote_codigo).localeCompare(String(a.lote_codigo))));
+}
+function estimador(T){
+  const base=T.filter(r=>num(r.min_pieza_cargado)>0), P=[...new Set(base.map(r=>r.producto))].sort(), E=MPP_EST, f=$('fProducto').value;
+  if(f && P.includes(f)) E.p=f; if(!P.includes(E.p)) E.p=P[0];
+  const opt=(L,x)=>L.map(o=>`<option${o===x?' selected':''}>${esc(o)}</option>`).join('');
+  const meds=()=>[...new Set(base.filter(r=>r.producto===E.p).map(r=>r.medida))].sort(ordenMedida_);
+  const llenar=()=>{ const M=meds(); if(!M.includes(E.m)) E.m=M[0]; $('eM').innerHTML=opt(M,E.m); };
+  $('eP').innerHTML=opt(P,E.p); llenar(); $('eC').value=E.c;
+  const calc=()=>{
+    const a=base.filter(r=>r.producto===E.p&&r.medida===E.m), n=Number(E.c), carg=mppCarg(a), ok=a.filter(r=>r.estado==='OK');
+    if(!(n>0) || !carg){ $('eR').innerHTML='<span>Poné cuántas piezas buenas necesitás.</span>'; return; }
+    const caja=(v,t)=>`<div><b>${v}</b><span>${t}</span></div>`;
+    const jorn=m=>fmt(m/60/JORNADA_H,1)+' jornadas';
+    let h=caja(fmtHs(n*carg),'solo máquina, a '+fmt(carg,2)+' min por pieza');
+    if(ok.length){ const re=mppReal(a), rs=ok.map(r=>num(r.min_pieza_real));
+      h+=caja(fmtHs(n*re)+' ('+jorn(n*re)+')','tiempo real esperado, a '+fmt(re,2)+' min por pieza')
+        +(ok.length>1?caja('de '+jorn(n*Math.min(...rs)).replace(' jornadas','')+' a '+jorn(n*Math.max(...rs)),'según el mejor y el peor de sus '+ok.length+' lotes'):caja('1 lote','es la única referencia: tomalo como aproximado')); }
+    else h+=caja('Sin tiempo real','esta medida todavía no tiene lotes con horario confiable');
+    $('eR').innerHTML=h; };
+  $('eP').onchange=()=>{ E.p=$('eP').value; llenar(); calc(); }; $('eM').onchange=()=>{ E.m=$('eM').value; calc(); }; $('eC').oninput=()=>{ E.c=$('eC').value; calc(); };
+  calc();
+}
+/* Dos puntos por fila: a = cargado, b = real (null = sin dato) */
+function chMancuerna(host, rows){
+  if(!rows.length){ host.innerHTML='<div class="empty">Sin datos</div>'; return; }
+  const cA='var(--series-1)', cB='var(--series-2)';
+  host.insertAdjacentHTML('beforeend',`<div class="legend"><span><i class="sw" style="background:${cA}"></i>Cargado (cada cuánto sale una pieza)</span><span><i class="sw" style="background:${cB}"></i>Real por pieza buena</span></div>`);
+  const W=Math.max(300, Math.min(1100, host.clientWidth||1100)), rowH=26, m={l:Math.min(230,Math.max(...rows.map(r=>r.label.length))*6.4+16,W*0.42),r:52,t:20,b:6}, H=m.t+m.b+rowH*rows.length;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'},host), max=Math.ceil(Math.max(...rows.map(r=>Math.max(r.a||0,r.b||0)))/2)*2, iw=W-m.l-m.r, X=x=>m.l+iw*x/max;
+  for(let g=0;g<=max;g+=(W<600&&max>8?4:2)){ el('line',{x1:X(g),x2:X(g),y1:m.t,y2:H-m.b,stroke:'var(--grid)'},svg); el('text',{x:X(g),y:12,'text-anchor':'middle'},svg).textContent=g+(g?'':' min'); }
+  const maxCh=Math.floor((m.l-10)/6);
+  rows.forEach((r,i)=>{ const y=m.t+rowH*i+rowH/2;
+    el('text',{x:m.l-8,y:y+4,'text-anchor':'end'},svg).textContent=r.label.length>maxCh?r.label.slice(0,maxCh-1)+'…':r.label;
+    if(r.b!=null) el('line',{x1:X(r.a),x2:X(r.b),y1:y,y2:y,stroke:'var(--axis)','stroke-width':2},svg);
+    el('circle',{cx:X(r.a),cy:y,r:5,fill:cA,stroke:'var(--surface-1)','stroke-width':1.5},svg);
+    if(r.b!=null) el('circle',{cx:X(r.b),cy:y,r:5,fill:cB,stroke:'var(--surface-1)','stroke-width':1.5},svg);
+    el('text',{x:X(r.a)-9,y:y+4,'text-anchor':'end',style:'fill:var(--text-primary)'},svg).textContent=fmt(r.a,1);
+    el('text',{x:X(r.b!=null?Math.max(r.a,r.b):r.a)+9,y:y+4,style:r.b!=null?'fill:var(--text-primary);font-weight:600':''},svg).textContent=r.b!=null?fmt(r.b,1):'sin real';
+    const hit=el('rect',{x:0,y:y-rowH/2,width:W,height:rowH,fill:'transparent'},svg);
+    bindClic(hit,()=>verDetalle(r.label,null,r.rows,COLS_MPP));
+    bindTip(hit,`<b>${esc(r.label)}</b><br><span class="k">Cargado:</span> ${fmt(r.a,2)} min<br><span class="k">Real:</span> ${r.b==null?'sin datos':fmt(r.b,2)+' min'}<br><span class="k">Lotes con tiempo real:</span> ${r.n} de ${r.rows.length}`); });
 }
 
 /* --- Control de Calidad --- */
@@ -717,7 +803,7 @@ function render(){
   $('tabs').innerHTML = TABS.map(([k,t])=>`<button data-k="${k}" class="${k===TAB?'on':''}">${esc(t)}</button>`).join('');
   const v=$('view'); v.innerHTML='';
   if(!DATA) return;
-  ({ general:vGeneral, lotes:vLotes, prod:vProd, mec:vMec, qc:vQC, blast:vBlast,
+  ({ general:vGeneral, lotes:vLotes, prod:vProd, mec:vMec, mpp:vMpp, qc:vQC, blast:vBlast,
      lp: x=>vLavado(x,['Lavado Primario','Abrillantado','Vaporeado','Lavado Secundario'],'Lavado primario / abrillantado / vaporeado / secundario'),
      lg: x=>vLavado(x,['Lavado Grueso'],'Lavado Grueso'),
      lf: x=>vLavado(x,['Lavado Final'],'Lavado Final'),
