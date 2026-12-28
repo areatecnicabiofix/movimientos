@@ -308,6 +308,10 @@
 
   function llamar(fn, args) {
     if (esLectura(fn)) return llamarMedido_(fn, args, '');
+    EN_CAMINO++;
+    return guardar_(fn, args).then(function (d) { EN_CAMINO--; return d; }, function (e) { EN_CAMINO--; throw e; });
+  }
+  function guardar_(fn, args) {
     var rid = nuevoRid();
     if (enFondo(fn)) {                      // responde al instante, se manda por detrás
       colaAgregar(fn, args, rid); colaEnviar();
@@ -508,6 +512,80 @@
       });
     } catch (e) { console.warn('tiempo real no disponible: ' + e.message); }
   }, 1000); });
+
+  /* ---------------- Versión nueva de la pantalla (28/12/2026) ----------------
+   * Cuando técnica sube un archivo a GitHub, las demás computadoras y tablets se actualizan solas, sin F5.
+   * Cada 3 minutos (y al volver a mirar la pantalla) se fija si cambió esta página o gas.js.
+   *  - Si nadie está cargando nada, se recarga sola.
+   *  - Si hay algo escrito sin guardar, un guardado en camino o algo en la cola, NO recarga: muestra un cartel
+   *    con el botón "Actualizar ahora" y lo hace sola cuando queda libre. */
+  var EN_CAMINO = 0, ULTIMO_TOQUE = Date.now(), TOCADOS = [];
+  document.addEventListener('input', function (e) {
+    ULTIMO_TOQUE = Date.now();
+    var el = e.target;
+    if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && TOCADOS.indexOf(el) < 0) TOCADOS.push(el);
+  }, true);
+  // ¿Hay algo escrito a mano que se perdería al recargar?
+  function hayEscrito_() {
+    TOCADOS = TOCADOS.filter(function (el) { return el.isConnected; });   // la tarjeta ya se redibujó o se cerró
+    if (TOCADOS.some(function (el) {
+      return (el.type === 'checkbox' || el.type === 'radio') ? el.checked !== el.defaultChecked
+        : String(el.value).trim() !== '' && el.value !== el.defaultValue;
+    })) return true;
+    var control = window.LOTES_SUCIOS || {}, piezas = window.PRC_M || {};   // Control de Calidad y Control de Piezas
+    if (Object.keys(control).some(function (k) { return control[k]; }) || Object.keys(piezas).some(function (k) { return piezas[k] && piezas[k].sucio; })) return true;
+    return typeof window.BIOFIX_SIN_GUARDAR === 'function' ? !!window.BIOFIX_SIN_GUARDAR() : false;
+  }
+  ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { ULTIMO_TOQUE = Date.now(); }, true); });
+  function hashTexto_(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h + ':' + s.length; }
+  var VER_ARCHIVOS = [location.pathname, new URL('gas.js', location.href).pathname], VER = {}, VER_NUEVA = false;
+  function verLeer_(u, cache) {
+    return fetch(u, { cache: cache }).then(function (r) { if (!r.ok) throw new Error('version ' + r.status); return r.text(); }).then(hashTexto_);
+  }
+  function verLibre_() {
+    if (EN_CAMINO || COLA.length || COLA_ERR.length || navigator.onLine === false) return false;
+    if (document.querySelector('dialog[open]')) return false;
+    return !hayEscrito_() && Date.now() - ULTIMO_TOQUE > 45000;   // sin nada escrito y 45 segundos sin que la toquen
+  }
+  function verRecargar_() {
+    Promise.all(VER_ARCHIVOS.map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); }))
+      .then(function () { location.reload(); });
+  }
+  function verCartel_() {
+    var d = document.getElementById('bfVersion');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'bfVersion';
+      d.setAttribute('style', 'position:fixed;right:12px;bottom:12px;z-index:99999;max-width:min(360px,92vw);background:#1e3a5f;color:#fff;' +
+        'border-radius:12px;padding:12px 14px;font:14px Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)');
+      d.innerHTML = '<b>Hay una versión nueva de esta pantalla.</b><div style="margin:4px 0 8px;">Terminá y guardá lo que estás cargando, y después tocá:</div>' +
+        '<button type="button" style="background:#fff;color:#1e3a5f;border:none;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer">Actualizar ahora</button>';
+      d.querySelector('button').onclick = function () {
+        if (EN_CAMINO || COLA.length) { alert('Todavía se está guardando algo. Esperá unos segundos y volvé a tocar.'); return; }
+        verRecargar_();
+      };
+      document.body.appendChild(d);
+    }
+  }
+  function verAplicar_() {
+    if (!VER_NUEVA) return;
+    if (verLibre_()) { VER_NUEVA = false; verRecargar_(); return; }
+    if (hayEscrito_()) verCartel_();
+  }
+  function verMirar_() {
+    if (VER_NUEVA) { verAplicar_(); return; }
+    if (document.hidden || navigator.onLine === false) return;
+    Promise.all(VER_ARCHIVOS.map(function (u) { return verLeer_(u, 'no-store'); })).then(function (hs) {
+      VER_ARCHIVOS.forEach(function (u, i) { if (VER[u] && VER[u] !== hs[i]) VER_NUEVA = true; });
+      verAplicar_();
+    }).catch(function () {});   // sin señal o GitHub publicando: se vuelve a mirar después
+  }
+  // La versión que está usando ESTA pantalla (la copia que ya tiene el navegador)
+  Promise.all(VER_ARCHIVOS.map(function (u) { return verLeer_(u, 'force-cache').then(function (h) { VER[u] = h; }); })).then(function () {
+    setTimeout(verMirar_, 20000);
+    setInterval(verMirar_, 3 * 60000);
+    setInterval(verAplicar_, 10000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) verMirar_(); });
+  }).catch(function () {});
 
   window.BIOFIX = {
     supabase: sb,
