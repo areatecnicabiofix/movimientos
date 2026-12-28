@@ -55,10 +55,29 @@
   .diaslbl span{ flex:1; text-align:center; }
   svg.spark{ display:block; }
   @media print{ .tabs, .fila, #bfChip{ display:none !important; } body{ padding:0; background:#fff; } }
+  #informe{ display:none; } body.inf .container{ display:none; } body.inf #informe{ display:block; max-width:820px; margin:0 auto; font-size:12.5px; line-height:1.4; }
+  #informe *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .ibar{ display:flex; gap:8px; margin-bottom:12px; }
+  #informe section{ background:#fff; border:1px solid var(--bx); border-radius:10px; padding:26px 28px; margin-bottom:16px; }
+  #informe h1{ font-size:22px; color:var(--tx); margin:0; } #informe h2{ font-size:16px; margin:16px 0 4px; } #informe section > h2:first-child{ margin-top:0; } #informe h3{ font-size:12.5px; margin:0 0 2px; }
+  #informe p{ margin:0 0 8px; color:#475569; } #informe .cab{ display:flex; justify-content:space-between; border-bottom:2px solid var(--tx); margin-bottom:12px; } .mar{ text-align:right; font-weight:700; color:#475569; }
+  .k4{ display:grid; grid-template-columns:repeat(4,1fr); gap:14px; } .k4 div{ font-size:11.5px; color:#475569; } .k4 b{ display:block; font-size:26px; line-height:1.15; color:var(--tx); }
+  #informe table{ font-size:11.5px; width:calc(100% - 1px); } .nw{ white-space:nowrap; } #informe th{ position:static; font-size:10.5px; } #informe .dec td{ padding:7px 8px; } .dec .num{ font-size:18px; font-weight:800; text-align:center; width:32px; }
+  #informe .lis td{ padding:3px 6px; vertical-align:middle; } .chk{ display:block; width:13px; height:13px; border:1.5px solid #64748b; margin:0 auto; } .cero{ color:#b91c1c; }
+  .cor td{ background:#fef3c7; font-weight:700; text-align:center; } .tot td{ font-weight:800; background:#f1f5f9; }
+  .dos{ display:grid; grid-template-columns:1fr 1fr; gap:22px; } .g{ margin-top:14px; } .g p{ font-size:11px; margin-bottom:5px !important; }
+  .ib{ display:grid; grid-template-columns:98px 1fr 92px; gap:6px; align-items:center; font-size:11.5px; margin:4px 0; } .ancho .ib{ grid-template-columns:150px 1fr 235px; }
+  .ib .t{ display:block; } .ib i{ display:block; height:13px; background:#0284c7; border-radius:0 4px 4px 0; } #informe i.al{ background:#b91c1c; } .ib .v{ white-space:nowrap; }
+  .ba{ white-space:nowrap; } .ba .t{ display:inline-block; width:52px; height:8px; background:#e2e8f0; margin-right:5px; } .ba i{ display:block; height:8px; background:#0284c7; }
+  .seg{ display:flex; gap:2px; height:20px; margin:5px 0; } .s1{ background:#0369a1; } .s2{ background:#7dd3fc; } .s3{ background:#cbd5e1; } .lgs{ display:flex; gap:18px; font-size:11.5px; flex-wrap:wrap; } .lg i{ display:inline-block; width:10px; height:10px; margin-right:5px; }
+  #informe ul{ margin:4px 0; padding-left:18px; } #informe li{ margin-bottom:4px; }
+  @page{ size:A4; margin:12mm; }
+  @media print{ body.inf #informe{ max-width:none; } .ibar{ display:none; } #informe section{ border:none; padding:0; margin:0; border-radius:0; break-after:page; } #informe section:last-child{ break-after:auto; } #informe tr, .g, .junto{ break-inside:avoid; } #informe thead{ display:table-header-group; } }
 </style>
 </head>
 <body>
 <div class="container">
+  <button class="btn" style="float:right" onclick="abrirInforme()">🖨 Informe para imprimir</button>
   <h1>Predicción</h1>
   <p class="sub" id="gen">Cargando datos…</p>
   <div class="tabs">
@@ -171,6 +190,7 @@
     <div class="card"><div class="tabla-wrap" id="kLista"><p class="mut">Cargando…</p></div></div>
   </div>
 </div>
+<div id="informe"></div>
 
 <script>
 /* ============================================================================
@@ -954,6 +974,124 @@ function renderCotas(){
         '<td>' + spark(c) + '<span class="mut">corrido hacia ' + x.a.lado + '</span></td><td>' + esc(x.a.motivo) + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
+
+/* ============================================================================ INFORME PARA IMPRIMIR (28/12/2026)
+ * Solo usa datos firmes (stock, colas, ritmo medido, consumo): no incluye las fechas por lote, que son orientativas. */
+var INF_COB = 60, INF_MESES = 18;      // cubrir 60 días de consumo · "sobra" = más de 18 meses entre Sala Blanca y lo que está en proceso
+function infNum(L){ return String(L).replace(/^lote\s*/i, ''); }
+function infMed(x){ var p = x.producto; return esc(p === 'Monopieza' ? 'Monopieza' : p.replace('Compresivo Multi-Unit Cuello Largo', 'Multi-Unit C. Largo').replace('Compresivo Multi-Unit', 'Multi-Unit').replace('Monopieza Basal', 'Basal')) +
+  (/basal|hexagono/i.test(norm(p)) ? ' ' + esc(x.teton) + ' tetón' : '') + ' <b class="nw">' + esc(x.medida) + '</b>'; }
+function infDatos(){
+  calcularQuiebre();
+  var R = {}, lotes = {}, hoy = new Date();
+  Object.keys(SIM.lotes).forEach(function(k){ var L = SIM.lotes[k]; (lotes[L.cs] = lotes[L.cs] || []).push(L); });
+  Object.keys(lotes).forEach(function(k){ lotes[k].sort(function(a, b){ return String(a.lote).localeCompare(String(b.lote), 'es', { numeric: true }); }); });
+  // días hábiles hasta las próximas vacaciones (si faltan menos de 45 días) o dos semanas
+  var v = VACACIONES.filter(function(x){ return x[0] > iso(hoy); })[0], n = 0;
+  if (v) SIM.dias.forEach(function(d){ if (iso(d) < v[0]) n++; });
+  R.vac = v && n <= 32 ? v : null; R.dias = R.vac ? n : 10;
+  R.capC = capDe('ctrl', true); R.capL = capDe('lf', true); R.capM = capDe('maq', true);
+  // 4) cotas: último lote de los últimos 45 días con 20% o más de las piezas fuera
+  R.cotas = (D.cotas || []).filter(function(c){ var s = c.serie && c.serie[c.serie.length - 1]; if (!s || !(c.fuera_ult > 0)) return false;
+    c._d = Math.floor((hoy - new Date(s.f)) / 86400000); return c._d <= 45 && c.fuera_ult >= 2 && c.fuera_ult / c.n_ult >= 0.2; })
+    .sort(function(a, b){ return b.fuera_ult / b.n_ult - a.fuera_ult / a.n_ult || b.n_ult - a.n_ult; });
+  R.malos = {}; R.cotas.forEach(function(c){ R.malos[c.ultimo_lote + '|' + clave(c.producto, c.teton, c.medida)] = true; });
+  // 1) qué lavar / blastinar / controlar para cubrir INF_COB días
+  var ord = ['lf', 'bla', 'lg', 'ctrl_t', 'ctrl'];
+  R.plan = QUIEBRE.map(function(x){
+    var falta = x.consumo * INF_COB - x.sala, r = { x: x, dias: x.sala / x.consumo, lf: [], bla: [], ctrl: [], sLf: 0, sBla: 0, sCtrl: 0 };
+    if (falta < 1) return null;
+    var Ls = lotes[clave(x.producto, x.teton, x.medida)] || [];
+    ord.forEach(function(e){ Ls.forEach(function(L){
+      var hay = Math.round(L.etapas[e] || 0); if (falta < 1 || hay < 1) return;
+      var q = Math.min(hay, Math.max(Math.ceil(falta / 10) * 10, e === 'lf' ? TANDA_LF : 20)); if (hay - q < 15) q = hay;      // por tandas; no dejar restos chicos
+      falta -= q; var c = e === 'lf' ? 'lf' : e === 'bla' || e === 'lg' ? 'bla' : 'ctrl';
+      if (R.malos[L.lote + '|' + L.clave]) { r.ojo = R.ojo = true; }
+      r[c].push('<span class="nw">' + infNum(L.lote) + (R.malos[L.lote + '|' + L.clave] ? '<b class="cero"> ⚠</b>' : '') + ' (' + n0(q) + ')</span>'); r[c === 'lf' ? 'sLf' : c === 'bla' ? 'sBla' : 'sCtrl'] += q;
+    }); });
+    r.resto = Math.max(0, Math.ceil(falta)); return r;
+  }).filter(function(r){ return r && r.sLf + r.sBla + r.sCtrl > 0; });
+  R.plan.sort(function(a, b){ return a.dias - b.dias || b.x.consumo - a.x.consumo; });
+  // Orden de reparto: lo que hoy no tiene stock y más se usa va primero
+  R.tLf = R.tCtrl = R.tBla = 0; R.plan.forEach(function(r){ R.tLf += r.sLf; R.tBla += r.sBla; R.tCtrl += r.sCtrl; });
+  // 2) mecanizar · 3) frenar
+  R.mec = QUIEBRE.filter(function(x){ return x.prio !== 'ok'; });
+  R.sobra = QUIEBRE.filter(function(x){ return x.total / x.consumo / 30 > INF_MESES; }).map(function(x){
+    var m = 0; (lotes[clave(x.producto, x.teton, x.medida)] || []).forEach(function(L){ m += L.etapas.maq || 0; });
+    return { x: x, meses: x.total / x.consumo / 30, maq: m }; }).sort(function(a, b){ return b.meses - a.meses; });
+  // colas, consumo y piezas sin consumo
+  R.cons = QUIEBRE.reduce(function(a, x){ return a + x.consumo; }, 0);
+  var con = {}; QUIEBRE.forEach(function(x){ con[clave(x.producto, x.teton, x.medida)] = x; });
+  R.ctrlTot = 0; R.ctrl90 = 0; R.ctrlSin = 0;
+  Object.keys(lotes).forEach(function(k){ var c = 0; lotes[k].forEach(function(L){ c += L.etapas.ctrl || 0; }); R.ctrlTot += c;
+    if (!con[k]) R.ctrlSin += c; else { var x = con[k], antes = 0; lotes[k].forEach(function(L){ antes += (L.etapas.lf || 0) + (L.etapas.bla || 0) + (L.etapas.lg || 0) + (L.etapas.ctrl_t || 0); });
+      R.ctrl90 += Math.min(c, Math.max(0, x.consumo * 90 - x.sala - antes)); } });
+  R.ctrlMas = R.ctrlTot - R.ctrl90 - R.ctrlSin;
+  var porL = {}; R.cotas.forEach(function(c){ if (c.producto === 'Monopieza') porL[c.letra] = (porL[c.letra] || 0) + 1; });
+  R.rep = Object.keys(porL).filter(function(l){ return porL[l] >= 3; }).map(function(l){ return { l: l, n: porL[l] }; })[0];
+  R.salaTot = (D.demanda || []).reduce(function(a, r){ return a + (esImplante(r.producto) ? Number(r.sala_blanca) || 0 : 0); }, 0);
+  return R;
+}
+function infBarra(nom, val, max, txt, cls){ return '<div class="ib"><span class="n">' + nom + '</span><span class="t"><i class="' + (cls || '') + '" style="width:' + Math.max(0.4, val / max * 100) + '%"></i></span><span class="v">' + txt + '</span></div>'; }
+function abrirInforme(){
+  if (!SIM) return;
+  var R = infDatos(), hoy = new Date(), hasta = R.vac ? 'antes de las vacaciones (' + fCorta(R.vac[0] + 'T12:00') + ')' : 'en las próximas 2 semanas';
+  var fecha = fCorta(hoy) + '/' + hoy.getFullYear(), diasC = Math.ceil(R.tCtrl / R.capC), diasL = Math.ceil((R.tLf + R.tBla) / R.capL);
+  var enMaq = R.sobra.filter(function(s){ return s.maq > 0; }), mecYa = R.mec.reduce(function(a, x){ return a + x.poner; }, 0), sinS = QUIEBRE.filter(function(x){ return x.sala <= 0; }).length;
+  var conS = R.plan.filter(function(r){ return r.dias <= 0; });
+  function dec(i, t, d){ return '<tr><td class="num">' + i + '</td><td><b>' + t + '</b><br>' + d + '</td><td class="lin"></td><td class="lin"></td></tr>'; }
+  var h = '<section><div class="cab"><div><h1>Informe de producción de implantes</h1><p>Qué decidir ahora, con los datos del ' + fecha + '</p></div><div class="mar">Bio-Fix<br>Área Técnica</div></div>';
+  h += '<div class="k4"><div><b>' + n0(R.ctrlTot) + '</b>piezas esperando Control<br>(' + n0(R.ctrlTot / R.capC) + ' días hábiles de trabajo)</div>' +
+       '<div><b>' + sinS + '</b>de ' + QUIEBRE.length + ' medidas que se usan están sin stock en Sala Blanca</div>' +
+       '<div><b>' + conS.length + '</b>de esas ya tienen piezas hechas en Lavado Final, Blasting o Control</div>' +
+       '<div><b>' + R.mec.length + '</b>medidas necesitan un lote nuevo de máquina</div></div>';
+  h += '<h2>Decisiones a tomar</h2><table class="dec"><thead><tr><th></th><th>Decisión</th><th style="width:19%">Responsable</th><th style="width:15%">Fecha</th></tr></thead><tbody>' +
+    dec(1, 'Lavar y controlar por faltante, no por orden de llegada', 'Seguir la lista de la sección 1. Son ' + n0(R.tLf) + ' piezas que solo necesitan Lavado Final' + (R.tBla ? ', ' + n0(R.tBla) + ' de Blasting' : '') + ' y ' + n0(R.tCtrl) + ' de Control. Al ritmo de hoy, Control tarda unos ' + diasC + ' días hábiles; hay ' + R.dias + ' ' + hasta + '.') +
+    dec(2, 'Mandar a máquina solo ' + R.mec.length + ' medidas', n0(mecYa) + ' piezas en total (sección 2). El resto de las medidas con consumo tiene piezas en proceso.') +
+    dec(3, 'Frenar las medidas que sobran', R.sobra.length + ' medidas tienen más de ' + INF_MESES + ' meses de consumo ya fabricado (sección 3).' + (enMaq.length ? ' ' + enMaq.length + ' de ellas ' + (enMaq.length > 1 ? 'están' : 'está') + ' en máquina ahora: ' + enMaq.map(function(s){ return infMed(s.x); }).join(' y ') + '.' : '')) +
+    (R.cotas.length ? dec(4, 'Revisar ' + (R.rep ? 'la cota ' + esc(R.rep.l) + ' del Monopieza' : R.cotas.length + ' cotas'), (R.rep ? 'Salió fuera de tolerancia en ' + R.rep.n + ' medidas distintas. Definir si está mal la pieza o la tolerancia cargada' : 'Lotes recientes con muchas piezas fuera de tolerancia') + ' (sección 4).') : '') + '</tbody></table>';
+  var maxB = Math.max(R.capM, R.capC, R.cons * 7 / 5);
+  h += '<div class="dos"><div class="g"><h3>Máquina hace más de lo que Control saca y de lo que se usa</h3><p>Piezas por día hábil</p>' +
+    infBarra('Salen de máquina', R.capM, maxB, n0(R.capM)) + infBarra('Salen de Control', R.capC, maxB, n0(R.capC), 'al') + infBarra('Se envasan', R.cons * 7 / 5, maxB, n0(R.cons * 7 / 5)) + '</div>';
+  var cs = ['ctrl', 'lf', 'sec', 'lp', 'bla'], mx = Math.max.apply(null, cs.map(function(e){ return SIM.colaHoy[e]; }));
+  h += '<div class="g"><h3>La cola está en Control</h3><p>Piezas esperando hoy (días hábiles para vaciarla)</p>' +
+    cs.map(function(e){ return infBarra(NOM[e].replace(' de Calidad', ''), SIM.colaHoy[e], mx, n0(SIM.colaHoy[e]) + ' (' + n0(SIM.colaHoy[e] / capDe(e, true)) + ' d)', e === 'ctrl' ? 'al' : ''); }).join('') + '</div></div>';
+  function seg(c, v, t){ return '<div class="lg"><i class="' + c + '"></i><b>' + n0(v) + '</b> ' + t + '</div>'; }
+  h += '<div class="g"><h3>De lo que espera Control, solo ' + n0(R.ctrl90) + ' piezas hacen falta en los próximos 3 meses</h3><div class="seg"><i class="s1" style="flex:' + R.ctrl90 + '"></i><i class="s2" style="flex:' + R.ctrlMas + '"></i><i class="s3" style="flex:' + R.ctrlSin + '"></i></div>' +
+    '<div class="lgs">' + seg('s1', R.ctrl90, 'hacen falta en 90 días') + seg('s2', R.ctrlMas, 'son para más adelante') + seg('s3', R.ctrlSin, 'de medidas sin salidas en 90 días') + '</div></div></section>';
+  // Sección 1
+  var acC = 0, corte = false;
+  h += '<section><h2>1. Qué lavar y controlar primero</h2><p>Para cubrir ' + INF_COB + ' días de consumo de cada medida. Ordenado por lo que se termina antes y, a igualdad, por lo que más se usa. Entre paréntesis, las piezas de cada lote.' + (R.ojo ? ' <b class="cero">⚠</b> = tiene una cota fuera de tolerancia: revisarla antes de seguir (sección 4).' : '') + '</p>' +
+    '<table class="lis"><thead><tr><th></th><th>Medida</th><th class="r">Usa por semana</th><th class="r">Sala Blanca</th><th>Alcanza para</th><th>Lavado Final</th><th>Blasting</th><th>Control</th><th>Hecho</th></tr></thead><tbody>' +
+    R.plan.map(function(r, i){
+      var fila = '', antes = acC; acC += r.sCtrl;
+      if (!corte && acC > R.capC * R.dias) { corte = true; fila = '<tr class="cor"><td colspan="9">Hasta acá llega Control ' + hasta + ' al ritmo actual (' + n0(antes) + ' piezas)</td></tr>'; }
+      return fila + '<tr><td>' + (i + 1) + '</td><td>' + infMed(r.x) + '</td><td class="r">' + (r.x.consumo * 7 < 10 ? (Math.round(r.x.consumo * 70) / 10).toLocaleString('es-AR') : n0(r.x.consumo * 7)) + '</td><td class="r">' + n0(r.x.sala) + '</td>' +
+        '<td class="ba">' + (r.dias <= 0 ? '<b class="cero">Sin stock</b>' : '<span class="t"><i style="width:' + Math.min(100, r.dias / INF_COB * 100) + '%"></i></span>' + Math.floor(r.dias) + ' d') + '</td>' +
+        '<td>' + r.lf.join(', ') + '</td><td>' + r.bla.join(', ') + '</td><td>' + r.ctrl.join(', ') + '</td><td><span class="chk"></span></td></tr>'; }).join('') +
+    '<tr class="tot"><td></td><td>Total</td><td></td><td></td><td></td><td>' + n0(R.tLf) + '</td><td>' + n0(R.tBla) + '</td><td>' + n0(R.tCtrl) + '</td><td></td></tr></tbody></table></section>';
+  // Secciones 2 y 3
+  h += '<section><h2>2. Qué mandar a máquina</h2><p>Ni Sala Blanca ni lo que está en proceso alcanzan hasta que llegue un lote nuevo. La cantidad cubre ' + ($('qCubrir').value || 90) + ' días más el tiempo de fabricación, e incluye el rechazo histórico.</p>' +
+    (R.mec.length ? '<table class="lis"><thead><tr><th>Medida</th><th class="r">Usa por semana</th><th class="r">Sala Blanca</th><th class="r">En proceso</th><th>Se termina</th><th class="r">Poner en máquina</th><th>Hecho</th></tr></thead><tbody>' +
+    R.mec.map(function(x){ return '<tr><td>' + infMed(x) + '</td><td class="r">' + (Math.round(x.consumo * 70) / 10).toLocaleString('es-AR') + '</td><td class="r">' + n0(x.sala) + '</td><td class="r">' + n0(x.wip) + '</td><td>' + (x.total <= 0 ? '<b class="cero">Ya no hay</b>' : fCorta(x.agota) + '/' + x.agota.getFullYear()) + '</td><td class="r"><b>' + n0(x.poner) + '</b></td><td><span class="chk"></span></td></tr>'; }).join('') + '</tbody></table>' : '<p>Hoy no hace falta mandar ninguna medida.</p>');
+  var top = R.sobra.filter(function(s){ return s.x.consumo * 7 >= 3; }), rs = R.sobra.length - top.length, mm = top.length ? top[0].meses : 1;
+  h += '<div class="junto"><h2>3. Qué no mandar a máquina</h2><p>Meses de consumo que ya cubren Sala Blanca y lo que está en proceso. Con más de ' + INF_MESES + ' meses, un lote nuevo solo suma cola en Control.</p><div class="g ancho">' +
+    top.map(function(s){ return infBarra(infMed(s.x), s.meses, mm, n0(s.meses) + ' meses · ' + n0(s.x.total) + ' pzas' + (s.maq ? ' · <b class="cero">en máquina ahora</b>' : ''), s.maq ? 'al' : ''); }).join('') + '</div>' +
+    (rs ? '<p>Hay otras ' + rs + ' medidas de poco uso (menos de 3 por semana) en la misma situación: ' + R.sobra.filter(function(s){ return s.x.consumo * 7 < 3; }).map(function(s){ return infMed(s.x); }).join(', ') + '.</p>' : '') + '</div></section>';
+  // Sección 4 y límites
+  h += '<section>' + (R.cotas.length ? '<h2>4. Cotas para revisar</h2><p>Último lote medido, de los últimos 45 días, con 20% o más de las piezas fuera de tolerancia.' + (R.rep ? ' <b>La cota ' + esc(R.rep.l) + ' del Monopieza se repite en ' + R.rep.n + ' medidas:</b> conviene revisarla como un solo tema.' : '') + '</p>' +
+    '<table class="lis"><thead><tr><th>Producto y medida</th><th>Lote</th><th>Cota</th><th>Tolerancia</th><th class="r">Promedio medido</th><th>Fuera de tolerancia</th><th>Dónde se midió</th></tr></thead><tbody>' +
+    R.cotas.map(function(c){ var f = c.fuera_ult / c.n_ult, d = function(x){ return Number(x).toLocaleString('es-AR', { maximumFractionDigits: 3 }); };
+      return '<tr><td>' + esc(c.producto) + ' <b>' + esc(c.medida) + '</b></td><td>' + esc(infNum(c.ultimo_lote)) + '</td><td><b>' + esc(c.letra) + '</b></td><td>' + d(c.lsl) + ' a ' + d(c.usl) + '</td><td class="r">' + d(c.ultima) + '</td><td class="ba"><span class="t"><i class="al" style="width:' + f * 100 + '%"></i></span>' + c.fuera_ult + ' de ' + c.n_ult + '</td><td>' + esc(c.origen) + '</td></tr>'; }).join('') + '</tbody></table>' : '') +
+    '<div class="junto"><h2>Qué tener en cuenta</h2><ul><li><b>Confirmar las salidas de Sala Blanca.</b> Figuran ' + n0(R.salaTot) + ' implantes ahí. Si salieron piezas sin registrar, el stock real es menor y el consumo real es mayor.</li>' +
+    '<li><b>Consumo</b> es lo que salió de Sala Blanca a envasar en los últimos 90 días. No son ventas: una medida sin stock pudo usarse menos de lo que se necesitaba.</li>' +
+    '<li><b>Ritmo</b> es el promedio real por día hábil de los últimos ' + (Number($('selDias').value) || 60) + ' días, con la gente que hubo.</li>' +
+    '<li>Basal y Basal Tratado se cuentan juntos.' + (sinTetonJunto() ? ' El Monopieza sin tetón se cubre con el con tetón, porque hoy no se fabrica.' : '') + '</li>' +
+    '<li>No se incluyen fechas de salida por lote, porque todavía son orientativas.</li></ul></div></section>';
+  $('informe').innerHTML = '<div class="ibar"><button class="btn" onclick="window.print()">🖨 Imprimir o guardar en PDF</button><button class="btn gris" onclick="cerrarInforme()">✕ Cerrar</button></div>' + h;
+  document.body.classList.add('inf'); window.scrollTo(0, 0);
+}
+function cerrarInforme(){ document.body.classList.remove('inf'); }
 
 cargar();
 </script>
