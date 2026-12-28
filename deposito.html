@@ -267,6 +267,51 @@ function vaBlasting(p) {
   return true;
 }
 
+/* 28/12/2026: un mismo lote que pasó por Lavado Grueso en tandas con distinto N° se muestra en filas separadas.
+ * Las tandas se siguen en orden de Blastinado; si una cantidad coincide justo con una tanda, se toma esa. */
+function lavNum_(v) { return String(v == null ? '' : v).trim(); }
+function sumaN_(a) { return (a || []).reduce(function (s, x) { return s + (Number(x.n) || 0); }, 0); }
+function sacar_(grupos, n) {          // devuelve cuánto se saca de cada grupo
+  var quita = grupos.map(function () { return 0; });
+  n = Number(n) || 0;
+  if (n <= 0) return quita;
+  for (var i = 0; i < grupos.length; i++) if (grupos[i].n === n) { quita[i] = n; return quita; }
+  for (var j = 0; j < grupos.length && n > 0; j++) { var q = Math.min(n, grupos[j].n); quita[j] = q; n -= q; }
+  return quita;
+}
+function partirPorLavado_(it) {
+  var t = it.tandas || {}, c = Number(it.disponible) || 0;
+  var para = t.para || [], ya = t.ya || [];
+  var tandas = (para.some(function (x) { return lavNum_(x.lav); }) && sumaN_(para) >= sumaN_(ya)) ? para : ya;
+  var nums = {};
+  tandas.forEach(function (x) { if (lavNum_(x.lav)) nums[lavNum_(x.lav)] = 1; });
+  nums = Object.keys(nums);
+  function una(lav) { var o = {}; for (var k in it) o[k] = it[k]; o.lavGrueso = lav; return [o]; }
+  if (nums.length < 2) return una(nums.length && c <= sumaN_(tandas) ? nums[0] : '');
+
+  var quedan = tandas.map(function (x) { return { lav: lavNum_(x.lav), n: Number(x.n) || 0 }; }), grupos = [];
+  function poner(lav, n) {
+    if (!(n > 0)) return;
+    var g = grupos.filter(function (x) { return x.lav === lav; })[0];
+    if (g) g.n += n; else grupos.push({ lav: lav, n: n });
+  }
+  (t.entra || []).forEach(function (e) {
+    var n = Number(e.n) || 0;
+    if (e.ing) { poner('', n); return; }
+    sacar_(quedan, n).forEach(function (q, i) { quedan[i].n -= q; n -= q; poner(quedan[i].lav, q); });
+    poner('', n);
+  });
+  (t.sale || []).forEach(function (n) { sacar_(grupos, n).forEach(function (q, i) { grupos[i].n -= q; }); });
+  grupos = grupos.filter(function (g) { return g.n > 0; });
+  if (sumaN_(grupos) !== c || grupos.length < 2) return una(grupos.length === 1 ? grupos[0].lav : '');   // si no cierra justo, queda en una sola fila
+  var env = sacar_(grupos, Math.max(0, c - (it.restante != null ? Number(it.restante) : c)));
+  return grupos.map(function (g, i) {
+    var o = {}; for (var k in it) o[k] = it[k];
+    o.lavGrueso = g.lav; o.disponible = g.n; o.cantidadTotal = g.n; o.restante = g.n - env[i]; o.asignadoCant = env[i]; o.enviadoCant = env[i];
+    return o;
+  });
+}
+
 // Réplica de depResumen() + marcar()
 async function depResumen() {
   var res = await Promise.all([
@@ -313,6 +358,7 @@ async function depResumen() {
           it.enviadoCant = Number(lf.enviadoCant) || 0;
           it.asignadoCant = it.enviadoCant;
           it.restante = Math.max(0, Number(lf.restante) || 0);
+          it.tandas = lf.tandas;
         } else if (def.sectorKey === 'blasting') {
           // FIX: antes se topaba contra el total HISTÓRICO de ASIGNACIONES (nunca baja), así que si
           // de un lote de 100 ya se habían mandado 50 y se blastinaron, las otras 50 figuraban como
@@ -338,6 +384,11 @@ async function depResumen() {
       }
       return it;
     });
+    if (def.sectorKey === 'lavado final') {   // 28/12/2026: una fila por N° de lavado grueso
+      var sep = [];
+      items.forEach(function (it) { sep = sep.concat(partirPorLavado_(it)); });
+      items = sep;
+    }
     var sub = 0; items.forEach(function (it) { sub += it.disponible; });
     total += sub;
     return { etapa: def.etapa, sectorKey: def.sectorKey, items: items, subtotal: sub };
@@ -495,7 +546,7 @@ function renderSemi(res){
             ? (restante > 0 ? '<span class="pill ok">Enviado '+asignadoCant+' u. · quedan '+restante+' u.</span>' : '<span class="pill ok">Enviado</span>')
             : '<span class="pill no">En depósito</span>'
         ) + '</td>' : '';
-      return '<tr><td>'+esc(it.producto)+conv+'</td><td>'+esc(it.medida)+'</td><td>'+esc(it.lote)+'</td><td>'+esc(it.teton||'—')+'</td><td class="r">'+cantTotal+'</td>'+est+chk+'</tr>';
+      return '<tr><td>'+esc(it.producto)+conv+'</td><td>'+esc(it.medida)+'</td><td>'+esc(it.lote)+'</td>'+(e.sectorKey === 'lavado final' ? '<td>'+esc(it.lavGrueso||'—')+'</td>' : '')+'<td>'+esc(it.teton||'—')+'</td><td class="r">'+cantTotal+'</td>'+est+chk+'</tr>';
     }).join('');
     var thx = despacha ? '<th class="c">Estado</th><th class="c">Sel.</th>' : '';
     // 17/11/2026: el envío a Blasting lleva Responsable (queda en Movimientos)
@@ -504,7 +555,7 @@ function renderSemi(res){
       : '';
     var boton = despacha ? '<div style="display:flex; justify-content:flex-end; align-items:center; margin-top:10px;">'+selResp+'<button class="btn" id="bs_'+ei+'" onclick="enviarSector('+ei+')">Enviar a '+nombreSector(e.sectorKey)+'</button></div>' : '';
     return '<div class="card'+(despacha?' desp':' info')+'"><div class="card-head"><h2>'+e.etapa+'</h2><span class="sub">'+(e.subtotal||0)+' u.</span></div>' +
-      '<div class="tabla-wrap"><table><thead><tr><th>Producto</th><th>Medida</th><th>Lote</th><th>Tetón</th><th style="text-align:right;">Cant.</th>'+thx+'</tr></thead><tbody>'+filas+'</tbody></table></div>'+boton+'</div>';
+      '<div class="tabla-wrap"><table><thead><tr><th>Producto</th><th>Medida</th><th>Lote</th>'+(e.sectorKey === 'lavado final' ? '<th>Lavado grueso</th>' : '')+'<th>Tetón</th><th style="text-align:right;">Cant.</th>'+thx+'</tr></thead><tbody>'+filas+'</tbody></table></div>'+boton+'</div>';
   }).join('');
   filtrarBusqueda();
 }
