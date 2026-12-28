@@ -174,7 +174,7 @@
     tandas.forEach(function (x) { if (lavNum_(x.lav)) nums[lavNum_(x.lav)] = 1; });
     nums = Object.keys(nums);
     function una(lav) { var o = {}; for (var k in it) o[k] = it[k]; o.lavGrueso = lav; return [o]; }
-    if (nums.length < 2) return una(nums.length && c <= sumaN_(tandas) ? nums[0] : '');
+    if (nums.length < 2) return una('');   // un solo lavado grueso: no se aclara nada
 
     var quedan = tandas.map(function (x) { return { lav: lavNum_(x.lav), n: Number(x.n) || 0 }; }), grupos = [];
     function poner(lav, n) {
@@ -194,7 +194,7 @@
     var env = sacar_(grupos, Math.max(0, c - (it.restante != null ? Number(it.restante) : c)));
     return grupos.map(function (g, i) {
       var o = {}; for (var k in it) o[k] = it[k];
-      o.lavGrueso = g.lav; o.disponible = g.n; o.restante = g.n - env[i]; o.asignadoCant = env[i]; o.enviadoCant = env[i];
+      o.lavGrueso = g.lav; o.disponible = g.n; o.cantidadTotal = g.n; o.restante = g.n - env[i]; o.asignadoCant = env[i]; o.enviadoCant = env[i];
       return o;
     });
   }
@@ -227,12 +227,12 @@
               : '<span class="pill ok">Enviado</span>')
           : '<span class="pill no">En depósito</span>'
       ) + '</td>';
-      return '<tr><td>' + (it.producto || '') + '</td><td>' + (it.medida || '') + '</td><td>' + (it.lote || '') + '</td><td>' + (it.lavGrueso || '—') + '</td><td>' + (it.teton || '—') + '</td>' +
+      return '<tr><td>' + (it.producto || '') + '</td><td>' + (it.medida || '') + '</td><td>' + (it.lote || '') + (it.lavGrueso ? ' <span style="white-space:nowrap;font-size:11px;font-weight:700;color:#0369a1;">· Lav. '+it.lavGrueso+'</span>' : '') + '</td><td>' + (it.teton || '—') + '</td>' +
         '<td class="r">' + (Number(it.disponible) || 0) + '</td>' + est + chk + '</tr>';
     }).join('');
     document.getElementById('lista').innerHTML =
       '<div class="card desp"><div class="card-head"><h2>Para Lavado Final</h2><span class="sub">' + (res.subtotal || 0) + ' u.</span></div>' +
-      '<table><thead><tr><th>Producto</th><th>Medida</th><th>Lote</th><th>Lavado grueso</th><th>Tetón</th><th style="text-align:right;">Cant.</th><th class="c">Estado</th><th class="c">Sel.</th></tr></thead><tbody>' + filas + '</tbody></table>' +
+      '<table><thead><tr><th>Producto</th><th>Medida</th><th>Lote</th><th>Tetón</th><th style="text-align:right;">Cant.</th><th class="c">Estado</th><th class="c">Sel.</th></tr></thead><tbody>' + filas + '</tbody></table>' +
       '<div style="display:flex; justify-content:flex-end; margin-top:10px;"><button class="btn" id="btnEnviar" onclick="enviar()">Enviar a Lavado Final</button></div>' +
       '</div>';
     filtrarBusqueda();
