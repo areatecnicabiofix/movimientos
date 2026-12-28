@@ -85,6 +85,14 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 #ingPanel .btn-submit{width:100%;min-height:50px;font-size:16px;}
 #ingMsg{font-size:14px;font-weight:700;border-radius:6px;padding:10px 12px;margin-bottom:12px;display:none;}
 @media(prefers-reduced-motion:reduce){#ingPanel{transition:none;}}
+  /* Carga a mano: solo en la computadora de técnica */
+  .bf-no-admin .solo-tec{ display:none !important; }
+  .btn-mano{ background:#fff; color:#0369a1; border:1px solid #7dd3fc; margin:0; }
+  #dlgMano{ border:none; border-radius:14px; padding:18px; width:min(440px, 94vw); box-shadow:0 20px 50px rgba(15,23,42,.35); }
+  #dlgMano::backdrop{ background:rgba(15,23,42,.45); }
+  #dlgMano .fm{ display:grid; grid-template-columns:70px 1fr 1fr; gap:8px; align-items:center; margin-top:8px; font-size:13px; }
+  #dlgMano .fm2{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:12px; }
+  #dlgMano input{ width:100%; box-sizing:border-box; }
 </style>
 </head>
 <body>
@@ -1071,6 +1079,110 @@ function refrescarTodo(silencioso) {
   function cicloLocalGet_(f, n){ try { return JSON.parse(localStorage.getItem(cicloLocalKey_(f, n)) || 'null') || {}; } catch (e) { return {}; } }
   var BOR_REPARADO = {};
   var BOR_LOTE = {};   // fila -> lote (para no mezclar tarjetas si cambian de fila)
+  /* 28/12/2026: cada tarjeta sabe de qué lote es. Se manda con cada guardado y el servidor lo verifica antes de escribir. */
+  var BOR_ID = {}, BOR_FINALIZANDO = {};
+  function idCard(f){ return BOR_ID[f] || {}; }
+  // Si las filas se corrieron (se eliminó un borrador), se apagan los relojes de la tarjeta que estaba antes en esa fila
+  function apagarRelojes_(f){
+    for (var n = 1; n <= 3; n++) {
+      var k = f + '_' + n;
+      if (BOR_CRONOS[k] && BOR_CRONOS[k].id) clearInterval(BOR_CRONOS[k].id);
+      delete BOR_CRONOS[k];
+      try { localStorage.removeItem('crono_abs_' + f + '_' + n); } catch (e) {}
+    }
+    delete BOR_C2_CONSULTADO[f]; delete BOR_SIN_CICLO3[f]; delete BOR_REPARADO[f];
+  }
+  /* Siempre hay dos pantallas de Lavado abiertas: la tablet y la computadora de técnica. Lo automático (guardar la hora de fin,
+   * preguntar por el ciclo 3 y finalizar) lo hace la tablet, o la pantalla donde se inició el ciclo. La otra solo muestra. */
+  function puedeSolo_(f){
+    if (document.documentElement.classList.contains('bf-no-admin')) return true;
+    for (var n = 1; n <= 3; n++) { var c = cicloLocalGet_(f, n); if (c.ini && c.lote && c.lote === BOR_LOTE[f]) return true; }
+    return false;
+  }
+  /* ===== Cargar a mano (técnica): cuando en el sector no registraron el abrillantado ===== */
+  var MANO = null;
+  function manoEl_(id){ return document.getElementById('mano_' + id); }
+  function manoAbrir_(f){
+    var id = BOR_ID[f]; if (!id) return;
+    var d = document.getElementById('dlgMano');
+    if (!d) { d = document.createElement('dialog'); d.id = 'dlgMano'; document.body.appendChild(d); }
+    MANO = { fila: f, lote: id.lote, medida: id.medida, producto: id.producto, enviando: false };
+    var c = ciclosDesdeCard(f), h = '<div style="font-weight:700;">Cargar a mano</div>' +
+      '<div style="font-size:13px; color:var(--mut); margin-top:2px;" id="mano_tit"></div>' +
+      '<div class="fm" style="font-weight:600; font-size:12px; color:var(--mut);"><span></span><span>Inicio</span><span>Fin</span></div>';
+    for (var n = 1; n <= 3; n++) h += '<div class="fm"><b>Ciclo ' + n + '</b><input type="time" id="mano_i' + n + '"><input type="time" id="mano_f' + n + '"></div>';
+    h += '<div style="font-size:12px; color:var(--mut); margin-top:6px;">Si no se hizo el Ciclo 3, dejalo vacío.</div>' +
+      '<div class="fm2"><div><label>Cantidad total</label><input type="number" min="0" id="mano_cant"></div>' +
+      '<div><label>Rechazadas</label><input type="number" min="0" id="mano_rech"></div>' +
+      '<div><label>Responsable</label><input id="mano_resp"></div></div>' +
+      '<div id="mano_err" style="color:#b91c1c; font-size:13px; font-weight:600; margin-top:10px;"></div>' +
+      '<div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:12px;">' +
+      '<button type="button" class="btn-submit btn-mano" style="color:#475569; border-color:#cbd5e1;" id="mano_no">Cancelar</button>' +
+      '<button type="button" class="btn-submit btn-mano" id="mano_guardar">Guardar horarios</button>' +
+      '<button type="button" class="btn-submit" style="margin:0;" id="mano_fin">Finalizar lote</button></div>';
+    d.innerHTML = h;
+    manoEl_('tit').textContent = id.lote + ' · ' + id.producto + ' · ' + id.medida;
+    for (n = 1; n <= 3; n++) { manoEl_('i' + n).value = c[n-1].ini || ''; manoEl_('f' + n).value = c[n-1].fin || ''; }
+    manoEl_('cant').value = document.getElementById('bcant_' + f).value;
+    manoEl_('rech').value = document.getElementById('brech_' + f).value || 0;
+    manoEl_('resp').value = document.getElementById('bresp_' + f).value;
+    manoEl_('no').onclick = function(){ d.close(); };
+    manoEl_('guardar').onclick = function(){ manoEnviar_(false); };
+    manoEl_('fin').onclick = function(){ manoEnviar_(true); };
+    d.showModal();
+  }
+  function manoEnviar_(finalizar){
+    if (!MANO || MANO.enviando) return;
+    function mal(t){ manoEl_('err').textContent = t; }
+    var c = [], tot = 0, completos = 0, abierto = false;
+    for (var n = 1; n <= 3; n++) {
+      var i = manoEl_('i' + n).value, e = manoEl_('f' + n).value;
+      if (e && !i) return mal('Ciclo ' + n + ': falta la hora de inicio.');
+      if (i && e && toMin(e) < toMin(i)) return mal('Ciclo ' + n + ': el fin no puede ser antes del inicio.');
+      if (n > 1 && i && !c[n-2].fin) return mal('Primero completá el Ciclo ' + (n - 1) + '.');
+      if (n > 1 && i && toMin(i) < toMin(c[n-2].fin)) return mal('El Ciclo ' + n + ' empieza antes de que termine el Ciclo ' + (n - 1) + '.');
+      if (i && e) { tot += toMin(e) - toMin(i); completos++; }
+      if (i && !e) abierto = true;
+      c.push({ ini: i, fin: e });
+    }
+    var cant = Number(manoEl_('cant').value), rech = Number(manoEl_('rech').value || 0), resp = manoEl_('resp').value.trim();
+    if (!(cant > 0) || cant % 1) return mal('Revisá la cantidad.');
+    if (rech < 0 || rech % 1 || rech > cant) return mal('Revisá las rechazadas.');
+    if (!resp) return mal('Falta el responsable.');
+    if (finalizar && (completos < 2 || abierto)) return mal('Para finalizar tienen que estar completos el Ciclo 1 y el 2 (y el 3, si se hizo).');
+    mal('');
+    var d = { fila: MANO.fila, lote: MANO.lote, medida: MANO.medida, producto: MANO.producto,
+              ciclos: c, tiempoTotal: fmtMin(tot), cantidad: cant, responsable: resp };
+    if (finalizar) { d.cantidadProcesada = cant; d.rechazadas = rech; }
+    var f = MANO.fila;
+    MANO.enviando = true;
+    ['guardar', 'fin'].forEach(function(k){ manoEl_(k).disabled = true; });
+    manoEl_(finalizar ? 'fin' : 'guardar').textContent = 'Guardando...';
+    var r = google.script.run
+      .withSuccessHandler(function(res){
+        MANO.enviando = false;
+        cicloLocalBorrar_(f); apagarRelojes_(f);
+        document.getElementById('dlgMano').close();
+        msg(res.msg, true);
+        if (finalizar) actualizarInventarios();
+        refrescarBorradores();
+      })
+      .withFailureHandler(function(e){
+        MANO.enviando = false;
+        ['guardar', 'fin'].forEach(function(k){ manoEl_(k).disabled = false; });
+        manoEl_('guardar').textContent = 'Guardar horarios'; manoEl_('fin').textContent = 'Finalizar lote';
+        mal('No se pudo guardar: ' + e.message);
+        refrescarBorradores();
+      });
+    if (finalizar) r.abrFinalizar(d); else r.abrActualizar(d);
+  }
+  function claveCard_(b){ return [b.lote, b.medida, b.producto].join('|'); }
+  function sincronizarTarjetas_(list){
+    var ahora = {};
+    list.forEach(function(b){ ahora[b.fila] = { lote: b.lote, medida: b.medida, producto: b.producto }; });
+    Object.keys(BOR_ID).forEach(function(f){ if (!ahora[f] || claveCard_(ahora[f]) !== claveCard_(BOR_ID[f])) apagarRelojes_(f); });
+    BOR_ID = ahora;
+  }
   function cicloLocalSet_(f, n, k, v){
     try {
       var c = cicloLocalGet_(f, n);
@@ -1118,12 +1230,13 @@ function refrescarTodo(silencioso) {
     return true;
   }
   function bcAutoFinalizarSiCorresponde_(f) {
-    if (!bcTodosCiclosListos_(f)) return;
+    if (!puedeSolo_(f) || !bcTodosCiclosListos_(f)) return;
 
 
 
 
-    setTimeout(function () { finalizarBorrador(f); }, 300);
+    var esperado = BOR_LOTE[f];
+    setTimeout(function () { if (BOR_LOTE[f] === esperado) finalizarBorrador(f); }, 300);
   }
 
 
@@ -1138,7 +1251,7 @@ function refrescarTodo(silencioso) {
 
 
   function bcConsultarCicloTres_(f) {
-    if (BOR_C2_CONSULTADO[f] || BOR_SIN_CICLO3[f]) return;
+    if (!puedeSolo_(f) || BOR_C2_CONSULTADO[f] || BOR_SIN_CICLO3[f]) return;
     var ini3 = document.getElementById('bc3i_' + f);
     var fin3 = document.getElementById('bc3f_' + f);
     if (!ini3 || !fin3) return;
@@ -1151,7 +1264,8 @@ function refrescarTodo(silencioso) {
     if (elBtn) elBtn.style.display = 'none';
     var elCrono = document.getElementById(cicloIdCrono(f, 3));
     if (elCrono) { elCrono.textContent = 'No aplica'; elCrono.style.background = '#f1f5f9'; elCrono.style.color = 'var(--mut)'; }
-    setTimeout(function () { finalizarBorrador(f); }, 300);
+    var esperado = BOR_LOTE[f];
+    setTimeout(function () { if (BOR_LOTE[f] === esperado) finalizarBorrador(f); }, 300);
   }
 
   function bcIniciarCiclo(f, n){
@@ -1215,6 +1329,7 @@ function refrescarTodo(silencioso) {
     var elBtn = document.getElementById(cicloIdBtn(f,n));
     if (elBtn) elBtn.style.display = 'none';
     if (restante <= 0) {
+      if (!puedeSolo_(f)) { bcMarcarListo_(f, n); return; }
       var fin = document.getElementById('bc'+n+'f_'+f);
       if (fin && !fin.value) { fin.value = horaAhoraLav_(); cicloLocalSet_(f, n, 'fin', fin.value); calcTotalCard(f); }
       bcMarcarListo_(f, n);
@@ -1231,6 +1346,7 @@ function refrescarTodo(silencioso) {
       if (e) e.textContent = cicloFmt(BOR_CRONOS[key].seg);
       if (BOR_CRONOS[key].seg <= 0){
       clearInterval(BOR_CRONOS[key].id); BOR_CRONOS[key].id = null;
+      if (!puedeSolo_(f)) { bcMarcarListo_(f, n); return; }
       var finEl = document.getElementById('bc'+n+'f_'+f);
       if (finEl) { finEl.value = horaAhoraLav_(); cicloLocalSet_(f, n, 'fin', finEl.value); }
       var iniEl2 = document.getElementById('bc'+n+'i_'+f), locI2 = cicloLocalGet_(f, n).ini;
@@ -1250,6 +1366,7 @@ function refrescarTodo(silencioso) {
     document.getElementById('cntBorr').textContent = list.length;
     var cont = document.getElementById('listaBorradores');
     var respPrincipal = document.getElementById('responsable').value;
+    sincronizarTarjetas_(list);
     if(!list.length){ cont.innerHTML = '<p style="color:var(--mut); font-size:13px;">No hay lotes en proceso.</p>'; return; }
     var aReparar = [];
     list.forEach(function(b){ BOR_LOTE[b.fila] = b.lote; if (completarCiclosLocal_(b)) aReparar.push(b.fila); });
@@ -1301,7 +1418,8 @@ function refrescarTodo(silencioso) {
         '</div>'+
         '<div style="margin-top:10px; display:flex; gap:8px; justify-content:space-between; align-items:center;">'+
           '<button class="btn-submit" style="background:#fff; color:#b91c1c; border:1px solid #fecaca; margin:0;" onclick="eliminarBorrador('+f+')">Eliminar</button>'+
-          '<div style="display:flex; gap:8px;">'+
+          '<div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">'+
+            '<button class="btn-submit btn-mano solo-tec" onclick="manoAbrir_('+f+')">✎ Cargar a mano</button>'+
             '<button class="btn-submit" style="background:#fff; color:#6b21a8; border:1px solid #c084fc; margin:0;" onclick="guardarBorrador('+f+')">Guardar cambios</button>'+
           '</div>'+
         '</div></div>';
@@ -1339,8 +1457,9 @@ function refrescarTodo(silencioso) {
 
 
   function datosCard(f){
+    var id = idCard(f);
     return {
-      fila: f,
+      fila: f, lote: id.lote, medida: id.medida, producto: id.producto,
       ciclos: ciclosDesdeCard(f),
       tiempoTotal: document.getElementById('btot_'+f).textContent,
       cantidad: document.getElementById('bcant_'+f).value,
@@ -1358,6 +1477,8 @@ function refrescarTodo(silencioso) {
 
 
 function finalizarBorrador(f){
+    if (BOR_FINALIZANDO[f] || !BOR_ID[f]) return;   // ya se está finalizando, o esa tarjeta ya no está
+    BOR_FINALIZANDO[f] = true;
     var respCard = document.getElementById('bresp_'+f);
     if (!respCard.value) { respCard.value = document.getElementById('responsable').value; }
 
@@ -1367,7 +1488,7 @@ function finalizarBorrador(f){
 
     google.script.run
       .withSuccessHandler(function(r){
-
+        delete BOR_FINALIZANDO[f];
         for(var i=1; i<=3; i++) {
           localStorage.removeItem('crono_abs_' + f + '_' + i);
         }
@@ -1376,15 +1497,16 @@ function finalizarBorrador(f){
         actualizarInventarios();
         refrescarBorradores();
       })
-      .withFailureHandler(function(e){ msg('Error: '+e.message, false); })
+      .withFailureHandler(function(e){ delete BOR_FINALIZANDO[f]; msg('Error: '+e.message, false); refrescarBorradores(); })
       .abrFinalizar(d);
   }
 
 
  function eliminarBorrador(f){
+    if (!confirm('¿Eliminar el borrador del ' + (idCard(f).lote || 'lote') + '? Vuelve a la lista de espera.')) return;
     google.script.run
       .withSuccessHandler(function(r){
-
+        delete BOR_FINALIZANDO[f];
         for(var i=1; i<=3; i++) {
           localStorage.removeItem('crono_abs_' + f + '_' + i);
         }
@@ -1394,7 +1516,7 @@ function finalizarBorrador(f){
         refrescarBorradores();
       })
       .withFailureHandler(function(e){ msg('Error: '+e.message, false); })
-      .abrEliminar({ fila: f });
+      .abrEliminar(Object.assign({ fila: f }, idCard(f)));
   }
 
 
