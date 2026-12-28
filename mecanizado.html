@@ -357,6 +357,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     }
     return esperado;
   }
+  // El lote de esa tarjeta: el servidor verifica que la fila siga siendo la de ese lote (siempre hay dos pantallas abiertas)
+  function mecLoteDe_(f){ var e = document.getElementById('lote_' + f); return e ? e.value : ''; }
   function horaAhoraMec_(){ var d=new Date(); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
   function mecPausarProd(f, btn){
     if (!btnOn_(btn)) return;
@@ -364,14 +366,14 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     google.script.run
       .withSuccessHandler(function(r){ btnOff_(btn); msg((r && r.msg) || 'Pausa registrada.', true); refrescarPendientes(true); })
       .withFailureHandler(function(e){ btnOff_(btn); alert(errMsg_(e)); })
-      .mecPausarProduccion({ fila:f, hora:horaAhoraMec_(), motivo:mot });
+      .mecPausarProduccion({ fila:f, lote:mecLoteDe_(f), hora:horaAhoraMec_(), motivo:mot });
   }
   function mecReanudarProd(f, btn){
     if (!btnOn_(btn)) return;
     google.script.run
       .withSuccessHandler(function(r){ btnOff_(btn); msg((r && r.msg) || 'Producción reanudada.', true); refrescarPendientes(true); })
       .withFailureHandler(function(e){ btnOff_(btn); alert(errMsg_(e)); })
-      .mecReanudarProduccion({ fila:f, hora:horaAhoraMec_() });
+      .mecReanudarProduccion({ fila:f, lote:mecLoteDe_(f), hora:horaAhoraMec_() });
   }
 
   /* ============ HISTORIAL DE CONTADORES POR LOTE ============ */
@@ -704,6 +706,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
     var datos = {
       fila: fila,
+      lote: mecLoteDe_(fila),
       tipoCierre: tipo,
       horaInicio: hi,
       horaFin: hf,
@@ -745,7 +748,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       .withFailureHandler(function(e) {
          alert("Error al fijar los minutos por pieza: " + errMsg_(e));
          fin();
-      }).mecFijarMinutosPorPieza({ fila: fila, minutosPorPieza: minutosPorPieza });
+      }).mecFijarMinutosPorPieza({ fila: fila, lote: datos.lote, minutosPorPieza: minutosPorPieza });
   }
 
   /* ================= Compartido: cotas con muestras múltiples (hasta 50) ================= */
