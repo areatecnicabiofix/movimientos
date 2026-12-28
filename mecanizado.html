@@ -919,7 +919,7 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     var combo = document.getElementById('prcCombo');
     if (!PRC_DATA.length) { combo.innerHTML = '<option value="">No hay lotes esperando control</option>'; prcLimpiarCampos(); return; }
     combo.innerHTML = '<option value="">— Seleccioná un lote —</option>' +
-      PRC_DATA.map(function(x,i){ return PRC_EN[ctlClave_(x)] ? '' : '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')</option>'; }).join('');
+      PRC_DATA.map(function(x,i){ var c = PRC_CERRADOS[ctlClave_(x)]; return PRC_EN[ctlClave_(x)] ? '' : '<option value="'+i+'">'+x.producto+' | '+x.medida+' ('+x.lote+')'+(c ? ' — ✓ ya controlado '+esc_(String(c.fin||'').slice(0,5))+' ('+c.muestras+' muestras)' : '')+'</option>'; }).join('');
     if (combo.options.length === 1) combo.innerHTML = '<option value="">Los lotes en máquina ya están en control (ver abajo)</option>';
     prcLimpiarCampos();
   }
@@ -934,10 +934,14 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
   function prcLimpiarCampos(){
   ['prcTxtProducto','prcTxtMedida','prcTxtLote'].forEach(function(id){ document.getElementById(id).value = ''; });
 }
-  function prcAbrirControl(){
+  function prcAbrirControl(confirmado){
   var idx = document.getElementById('prcCombo').value;
   if (idx === '' || !PRC_DATA[idx]) { prcMsg('Elegí un lote de la lista.', false); return; }
-  var it = PRC_DATA[idx];
+  var it = PRC_DATA[idx], ya = PRC_CERRADOS[ctlClave_(it)];
+  if (ya && confirmado !== true) {
+    confirmarPersonalizado('El ' + it.lote + ' ya tiene un control cerrado el ' + ya.fin + ' con ' + ya.muestras + ' muestras. ¿Querés empezar OTRO control de este lote?', function(ok){ if (ok) prcAbrirControl(true); });
+    return;
+  }
   var b = document.getElementById('prcBtnAbrir'); if (b) b.disabled = true;
   prcMsg('Abriendo…', true);
   google.script.run
@@ -952,7 +956,7 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     google.script.run
       .withSuccessHandler(prcRenderEnControl)
       .withFailureHandler(function(e){ document.getElementById('prcListaEnControl').innerHTML = '<p style="color:#b91c1c;font-size:13px;">'+errMsg_(e)+'</p>'; })
-      .prcListarEnControl();
+      .prcListarEnControl(false, true);
   }
 
 /* ================= CONTROL DE PIEZAS (PRODUCCIÓN) — CARGA POR RONDAS =================
@@ -969,6 +973,55 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
 
   var PRC_M = {};      // f -> { letras: [...], m: { A: [{v, r}], B: [...] }, sucio: bool }
   var PRC_RESP = ['Matias', 'Javier', 'Gabriela', 'Miguel Gomez'];   // responsables de Control de Piezas (producción)
+  var PRC_CERRADOS = {};   // lote en máquina -> su último control ya cerrado (para mostrarlo en la lista de arriba)
+  var PRC_COLA = {};       // f -> { ocupado, espera: [] }: un guardado por vez, en orden
+  function prcFoto_(f){ var s = PRC_M[f], o = {}; if (s) s.letras.forEach(function(l){ o[l] = s.m[l].map(function(x){ return x.v; }); }); return o; }
+  function prcEstado_(f, t, tipo){
+    var e = document.getElementById('pzest_' + f); if (!e) return;
+    e.textContent = t || '';
+    e.style.cssText = !t ? '' : 'margin-top:10px; padding:8px 12px; border-radius:8px; font-size:13px; font-weight:700; ' +
+      (tipo === 'mal' ? 'background:#fee2e2; color:#991b1b; border:1px solid #fca5a5;' : tipo === 'ok' ? 'background:#f0fdf4; color:#15803d;' : 'background:#eff6ff; color:#1e3a5f;');
+  }
+  /* Manda un guardado del control. Va de a uno por vez y arma los datos recién al salir, así nunca llega
+   * algo viejo después de algo nuevo. Lo que se escribe mientras guarda queda marcado como "sin guardar". */
+  function prcEnviar_(f, tarea){
+    var c = PRC_COLA[f] || (PRC_COLA[f] = { ocupado: false, espera: [] });
+    if (tarea.auto) c.espera = c.espera.filter(function(x){ return !x.auto; });   // alcanza con el último guardado automático
+    c.espera.push(tarea);
+    prcSeguir_(f);
+  }
+  function prcSeguir_(f){
+    var c = PRC_COLA[f]; if (!c || c.ocupado || !c.espera.length) return;
+    if (!PRC_M[f]) { c.espera = []; return; }
+    var t = c.espera.shift(), s = PRC_M[f], foto = prcFoto_(f), ver = s.ver || 0;
+    var d = prcDatosCard(f); d.base = s.base || {};
+    if (t.cerrar) d.hora = prcHoraAhora();
+    c.ocupado = true;
+    prcEstado_(f, t.cerrar ? 'Cerrando el control… no cierres la pantalla.' : 'Guardando…');
+    var r = google.script.run
+      .withSuccessHandler(function(x){
+        c.ocupado = false;
+        s.base = foto; if ((s.ver || 0) === ver) s.sucio = false;
+        prcEstado_(f, t.cerrar ? '' : (s.sucio ? '' : '✓ Todo guardado'), 'ok');
+        if (t.ok) t.ok(x);
+        prcSeguir_(f);
+      })
+      .withFailureHandler(function(e){
+        c.ocupado = false;
+        prcEstado_(f, '⚠ ' + errMsg_(e), 'mal');
+        if (t.mal) t.mal(e);
+        prcSeguir_(f);
+      });
+    if (t.cerrar) r.prcCerrar(d); else r.prcActualizar(d);
+  }
+  function prcAvisoCerrado_(t){
+    var a = document.getElementById('prcAvisoCerrado');
+    if (!a) { a = document.createElement('div'); a.id = 'prcAvisoCerrado'; var l = document.getElementById('prcListaEnControl'); l.parentNode.insertBefore(a, l); }
+    a.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; padding:14px; border-radius:12px; background:#dcfce7; border:2px solid #22c55e; color:#14532d; font-size:15px; font-weight:700;';
+    a.innerHTML = '<span>' + esc_(t) + '</span><button type="button" style="padding:8px 14px; border-radius:8px; border:1px solid #22c55e; background:#fff; color:#15803d; font-weight:700; cursor:pointer;" onclick="this.parentNode.remove()">Entendido</button>';
+    a.scrollIntoView({ block: 'center' });
+  }
+
   var PRC_EDIT = {};   // f -> índice de ronda cuyo responsable se está cambiando (o pidiendo)
 
   /* Si una ronda tiene responsable en algunas cotas y en otras no (porque se marcó con la
@@ -1119,7 +1172,7 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     el.value = '';
     var idx = s.m[l].length;
     s.m[l].push({ v: v, r: prcRespDeRonda_(f, idx) });   // si la ronda ya tiene responsable, lo hereda
-    s.sucio = true;
+    s.sucio = true; s.ver = (s.ver || 0) + 1; prcEstado_(f, '');
     prcPintarCotas_(f);
     // foco a la siguiente cota que todavía no tiene el valor de esta ronda
     var R = prcRonda_(f);
@@ -1134,24 +1187,26 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
   function prcBorrarUltimo_(f, l){
     var s = PRC_M[f]; if (!s || !s.m[l].length) return;
     s.m[l].pop();
-    s.sucio = true;
+    s.sucio = true; s.ver = (s.ver || 0) + 1; prcEstado_(f, '');
     prcPintarCotas_(f);
   }
   function prcRespRonda_(f, idx, r){
     var s = PRC_M[f]; if (!s) return;
     s.letras.forEach(function(l){ if (s.m[l][idx]) s.m[l][idx].r = r; });
-    s.sucio = true;
+    s.sucio = true; s.ver = (s.ver || 0) + 1;
     delete PRC_EDIT[f];
     prcPintarCotas_(f);
-    google.script.run   // se guarda solo
-      .withSuccessHandler(function(){ s.sucio = false; prcMsg('Ronda ' + (idx + 1) + ': ' + r + ' (guardado).', true); })
-      .withFailureHandler(function(e){ prcMsg('No se pudo guardar: ' + errMsg_(e), false); })
-      .prcActualizar(prcDatosCard(f));
+    prcEnviar_(f, { auto: true,   // se guarda solo
+      ok: function(){ prcMsg('Ronda ' + (idx + 1) + ': ' + r + ' (guardado).', true); },
+      mal: function(e){ prcMsg('No se pudo guardar: ' + errMsg_(e), false); } });
     var R = prcRonda_(f);
     if (!R.pendCompleta) setTimeout(function(){ var e = document.getElementById('pin_' + f + '_' + (R.faltan[0] || s.letras[0])); if (e) e.focus(); }, 0);
   }
 
-  function prcRenderEnControl(lista){
+  function prcRenderEnControl(res){
+    var lista = Array.isArray(res) ? res : ((res && res.lista) || []);
+    PRC_CERRADOS = {};
+    ((res && res.cerrados) || []).forEach(function(c){ PRC_CERRADOS[ctlClave_(c)] = c; });
     PRC_EN = ctlEnControl_(lista);
     if (PRC_DATA.length) ctlRepintar_('prcCombo', PRC_DATA, prcPoblarCombo, prcSeleccionar);
     document.getElementById('prcCntEnControl').textContent = lista.length;
@@ -1170,6 +1225,7 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
                     .map(function(x){ return { v: String(x.v), r: String(x.r || '') }; });
         });
         PRC_M[f] = { letras: letras, m: m, sucio: false };
+        PRC_M[f].base = prcFoto_(f);
         prcNormalizar_(f);
       }
 
@@ -1185,12 +1241,12 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
       '</div>';
       return '<div class="lote-card'+(b.enPausa?' pausa':'')+'">'+
         '<div class="lote-card-header">'+
-          '<span>'+b.producto+' · '+b.medida+'  <span style="color:#94a3b8;font-weight:400;">('+b.lote+')</span></span>'+
+          '<span id="pztit_'+f+'">'+b.producto+' · '+b.medida+'  <span style="color:#94a3b8;font-weight:400;">('+b.lote+')</span></span>'+
           '<span class="badge-sub '+(b.enPausa?'badge-pausa':'badge-en-control')+'">'+(b.enPausa?'En pausa':'En control')+'</span>'+
         '</div>'+
         tiempos +
         '<div style="font-size:12px;color:#64748b;margin-bottom:8px;">Con/Sin Tetón: <b>'+(b.teton||'—')+'</b></div>'+
-        '<div id="pzbody_'+f+'"></div>'+
+        '<div id="pzbody_'+f+'"></div><div id="pzest_'+f+'"></div>'+
         '<div style="margin-top:10px;"><label>Observaciones</label><input id="pobs_'+f+'" value="'+esc_(b.observaciones||'')+'"></div>'+
         '<div style="display:flex; gap:8px; justify-content:space-between; align-items:center; margin-top:10px; flex-wrap:wrap;">'+
           '<div style="display:flex; gap:8px;">'+
@@ -1222,19 +1278,15 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
   }
   function prcGuardarAvance(f, btn){
     if (!btnOn_(btn)) return;
-    google.script.run
-      .withSuccessHandler(function(r){ btnOff_(btn); if (PRC_M[f]) PRC_M[f].sucio = false; prcMsg(r.msg, true); })
-      .withFailureHandler(function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); })
-      .prcActualizar(prcDatosCard(f));
+    prcEnviar_(f, { ok: function(r){ btnOff_(btn); prcMsg(r.msg, true); }, mal: function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); } });
   }
   function prcPausar(f, btn){
     if (!btnOn_(btn)) return;
     var mot = document.getElementById('pmotivo_'+f) ? document.getElementById('pmotivo_'+f).value : '';
     // primero guarda lo cargado, así no se pierde al redibujar
-    google.script.run.withSuccessHandler(function(){
-      if (PRC_M[f]) PRC_M[f].sucio = false;
+    prcEnviar_(f, { mal: function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); }, ok: function(){
       google.script.run.withSuccessHandler(function(r){ prcMsg(r.msg, true); prcRefrescarEnControl(); }).withFailureHandler(function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); }).prcPausar({ fila:f, hora:prcHoraAhora(), motivo:mot });
-    }).withFailureHandler(function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); }).prcActualizar(prcDatosCard(f));
+    } });
   }
   function prcReanudar(f, btn){
     if (!btnOn_(btn)) return;
@@ -1251,8 +1303,14 @@ function renderCotaUnicaBloque_(prefix, f, l, muestra){
     }
     confirmarPersonalizado('¿Marcar este lote como controlado? Después no se puede volver atrás.', function(ok){
       if (!ok || !btnOn_(btn)) return;
-      var d = prcDatosCard(f); d.hora = prcHoraAhora();
-      google.script.run.withSuccessHandler(function(r){ if (PRC_M[f]) delete PRC_M[f]; delete PRC_EDIT[f]; prcMsg(r.msg, true); prcActualizar(); }).withFailureHandler(function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); }).prcCerrar(d);
+      var nM = R ? R.completas : 0, tit = (document.querySelector('#pztit_' + f) || {}).textContent || 'Control';
+      prcEnviar_(f, { cerrar: true,
+        ok: function(r){
+          delete PRC_M[f]; delete PRC_EDIT[f]; delete PRC_COLA[f];
+          prcAvisoCerrado_(r && r.ya ? '✓ ' + tit + ': este control ya estaba cerrado y guardado.' : '✓ ' + tit + ': control cerrado y guardado (' + nM + ' muestras).');
+          prcMsg(r.msg, true); prcActualizar();
+        },
+        mal: function(e){ btnOff_(btn); prcMsg(errMsg_(e), false); } });
     });
   }
    function prcEliminarBorrador(f){
