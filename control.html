@@ -268,6 +268,11 @@ window.BIOFIX_CACHE = ['ctlObtenerTolerancias'];</script>
   .cuadro-btn{ border:0; background:none; padding:10px 0; color:#0369a1; font-size:12px; font-weight:700; cursor:pointer; }
   .cuadro-btn span{ color:var(--mut); font-weight:400; }
   .cuadro-btn:hover{ text-decoration:underline; }
+  .parte{ border:1px solid #bfdbfe; background:#f0f9ff; border-radius:8px; padding:12px; margin-top:10px; font-size:13px; }
+  .parte-fila{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .parte input{ width:110px; font-size:16px; font-weight:700; text-align:center; }
+  .parte .btn{ margin:0; padding:9px 16px; font-size:13px; }
+  .parte-info{ margin-top:8px; color:#334155; line-height:1.5; } .parte-info.mal{ color:#b91c1c; }
   .cuadro-caja{ overflow-x:auto; }
   .cuadro-pag{ display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0 0 6px; font-size:12px; color:var(--mut); }
   .cuadro-pag button{ min-width:44px; height:34px; padding:0 8px; border:0; border-radius:6px; background:none; color:#475569; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums; }
@@ -876,7 +881,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     listaTodos = listaTodos || [];
     LAST_LISTA = listaTodos;
     var ae = document.activeElement;
-    var editando = ae && ae.id && /^(qval_|qidx_|trech_|tobs_|respLote_)/.test(ae.id);
+    var editando = ae && ae.id && /^(qval_|qidx_|trech_|tobs_|respLote_|partecant_)/.test(ae.id);
 
     var tit = document.getElementById('tituloEnControl');
     if (!YO) {
@@ -989,7 +994,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       '</div>';
 
       var cerrando = !!CERRANDO[f];
-      return '<div class="lote-card'+(b.enPausa?' pausa':'')+'">'+
+      return '<div class="lote-card'+(b.enPausa?' pausa':'')+'"'+(ENVIANDO[f]?' inert':'')+'>'+
         '<div class="lote-card-header">'+
           '<span>'+b.producto+' · '+b.medida+'  <span style="color:#94a3b8; font-weight:400;">('+b.lote+')</span></span>'+
           '<span class="badge-sub '+(b.enPausa?'badge-pausa':'badge-en-control')+'">'+(b.enPausa?'En pausa':'En control')+'</span>'+
@@ -1017,9 +1022,11 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
           '</div>'+
           '<div style="display:flex; gap:8px;">'+
             '<button class="btn" style="background:#fff;color:#6b21a8;border:1px solid #c084fc;margin:0;padding:7px 14px;font-size:12px;" onclick="actualizarEnControl(\''+f+'\')"'+(cerrando?' disabled':'')+'>Guardar avance</button>'+
+            (Number(b.cantidadOriginal) > 1 ? '<button class="btn" style="background:#fff;color:#0369a1;border:1px solid #7dd3fc;margin:0;padding:7px 14px;font-size:12px;" onclick="abrirParte(\''+f+'\')"'+(cerrando?' disabled':'')+'>Enviar una parte</button>' : '')+
             '<button class="btn btn-final" style="margin:0;padding:7px 14px;font-size:12px;" onclick="cerrarControl(\''+f+'\', this)"'+(cerrando?' disabled':'')+'>'+(cerrando?'Cerrando…':'Marcar Controlada ✓')+'</button>'+
           '</div>'+
         '</div>'+
+        '<div id="parte_'+f+'"></div>'+
       '</div>';
     }).join('') + otrosHtml_(otros);
     cont.dataset.pintado = '1';
@@ -1029,6 +1036,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       var letrasDeEsteLote = letrasComponente_(b) || ((b.letrasCota && b.letrasCota.length) ? b.letrasCota : LETRAS_COA);
       letrasDeEsteLote.forEach(function(l){ cargarMuestra(f, l, false); });
       pintarCuadro_(f);
+      pintarParte_(f);
     });
   }
 
@@ -1109,6 +1117,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     var elCant = document.getElementById('tcant_'+f);
     if (elCant) elCant.value = Math.max(0, orig - rech);
     LOCAL_RECH[f] = rech;
+    setTimeout(function () { infoParte_(f); }, 0);
     if (!DIRTY_EXTRA[f]) DIRTY_EXTRA[f] = {};
     DIRTY_EXTRA[f].rech = true;
     marcarSucio(f);
@@ -1142,6 +1151,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     }
     actualizarPromedio_(f, l);
     pintarCuadro_(f);
+    infoParte_(f);
   }
 
   function elegirResponsableLote(f) {
@@ -1293,7 +1303,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         cambios.push({ l: l, i: Number(i), v: (m.v == null ? '' : String(m.v)), r: String(m.r || '') });
       });
     });
-    var d = conPin_({ id: f, cambios: cambios });
+    var d = conPin_({ id: f, cambios: cambios, base: cantOriginal_(f) || undefined });   // base: si ya se envió una parte desde otra tablet, el servidor avisa
     var ex = DIRTY_EXTRA[f] || {};
     if (ex.rech) {
       var er = document.getElementById('trech_'+f);
@@ -1408,6 +1418,82 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         .ctlPinCerrarCambios(d);
     });
   }
+  /* ---------- Enviar una parte (28/12/2026): de lo que se está controlando, manda las piezas urgentes y el resto sigue acá ---------- */
+  var PARTE = {}, ENVIANDO = {};   // lote -> cantidad escrita (undefined = cerrado)
+  function cantOriginal_(f) { var el = document.getElementById('torig_'+f); return el ? Number(el.value) || 0 : 0; }
+  function abrirParte(f) {
+    if (PARTE[f] === undefined) PARTE[f] = ''; else delete PARTE[f];
+    pintarParte_(f);
+    var i = document.getElementById('partecant_'+f); if (i) i.focus();
+  }
+  function pintarParte_(f) {
+    var c = document.getElementById('parte_'+f); if (!c) return;
+    if (PARTE[f] === undefined) { c.innerHTML = ''; return; }
+    c.innerHTML = '<div class="parte"><div class="parte-fila"><label for="partecant_'+f+'" style="margin:0;">¿Cuántas piezas enviás ahora?</label>'+
+      '<input type="number" min="1" step="1" inputmode="numeric" id="partecant_'+f+'" value="'+PARTE[f]+'" oninput="PARTE[\''+f+'\']=this.value; infoParte_(\''+f+'\')">'+
+      '<button class="btn btn-final" id="parteok_'+f+'" onclick="enviarParte(\''+f+'\')" disabled>Enviar</button>'+
+      '<button class="btn" style="background:#fff;color:#475569;border:1px solid #cbd5e1;" onclick="abrirParte(\''+f+'\')">Cancelar</button></div>'+
+      '<div class="parte-info" id="parteinfo_'+f+'" aria-live="polite"></div></div>';
+    infoParte_(f);
+  }
+  // Devuelve { ok, texto } según lo escrito
+  function revisarParte_(f) {
+    var b = (LAST_LISTA || []).filter(function (x) { return x.id === f; })[0] || {};
+    var total = cantOriginal_(f), er = document.getElementById('trech_'+f), rech = er ? Number(er.value) || 0 : 0, buenas = total - rech;
+    var t = String(PARTE[f] === undefined ? '' : PARTE[f]).trim(), n = Number(t);
+    if (b.enPausa) return { ok: false, mal: true, texto: 'El control está en pausa. Reanudalo para poder enviar una parte.' };
+    if (!t) return { ok: false, texto: 'Hay <b>' + buenas + '</b> piezas buenas en este control. Podés enviar hasta <b>' + (buenas - 1) + '</b>; para enviarlas todas usá "Marcar Controlada".' };
+    if (!(n > 0) || Math.floor(n) !== n) return { ok: false, mal: true, texto: 'Poné un número entero mayor a 0.' };
+    if (n > buenas) return { ok: false, mal: true, texto: 'No se puede: hay <b>' + buenas + '</b> piezas buenas en este control' + (rech ? ' (' + total + ' menos ' + rech + ' rechazadas)' : '') + '.' };
+    if (n === buenas) return { ok: false, mal: true, texto: 'Esas son todas las piezas. Para enviarlas todas usá "Marcar Controlada".' };
+    var tq = tamanoMuestra(total - n, b.producto), k = Math.max(1, tamanoMuestra(total, b.producto) - tq), faltan = [];
+    (LETRAS_LOTE[f] || []).forEach(function (l) { var c = contarCompletas(f, l); if (c < k) faltan.push(l + ' (' + c + '/' + k + ')'); });
+    if (faltan.length) return { ok: false, mal: true, texto: 'Para enviar ' + n + ' hacen falta <b>' + k + ' muestras</b> cargadas en cada cota. Faltan en: ' + faltan.join(', ') + '.' };
+    return { ok: true, n: n, quedan: total - n, k: k, texto: 'Se envían <b>' + n + '</b> con sus primeras ' + k + ' muestras. Quedan <b>' + (total - n) + '</b> en control' + (rech ? ' (con las ' + rech + ' rechazadas)' : '') + '. ' + textoFaltan_(f, k, tq) };
+  }
+  // Cuántas muestras quedan por cargar después de enviar la parte (las ya cargadas no se piden de nuevo)
+  function textoFaltan_(f, k, tq) {
+    var min = null; (LETRAS_LOTE[f] || []).forEach(function (l) { var c = contarCompletas(f, l); if (min === null || c < min) min = c; });
+    var falta = Math.max(0, tq - ((min || 0) - k));
+    return falta ? 'Para cerrar el resto faltan cargar <b>' + falta + '</b> muestras por cota; las que ya cargaste no se piden de nuevo.' : 'El resto ya tiene todas sus muestras cargadas: no hay que completar nada más.';
+  }
+  function infoParte_(f) {
+    var el = document.getElementById('parteinfo_'+f), bt = document.getElementById('parteok_'+f);
+    if (!el || !bt) return;
+    var r = revisarParte_(f);
+    el.innerHTML = r.texto; el.className = 'parte-info' + (r.mal ? ' mal' : '');
+    bt.disabled = !r.ok || !!CERRANDO[f];
+    bt.textContent = r.ok ? 'Enviar ' + r.n : 'Enviar';
+  }
+  function enviarParte(f) {
+    if (CERRANDO[f]) return;
+    var r = revisarParte_(f);
+    if (!r.ok) { infoParte_(f); return; }
+    var ceros = cerosDe_(f);
+    if (ceros.length) { msg('No se puede enviar: hay cotas cargadas en 0 (' + ceros.slice(0, 8).join(', ') + '). Cargá el valor medido.', false); return; }
+    var fuera = contarFuera_(f);
+    if (!confirm('¿Enviar ' + r.n + ' piezas como controladas?\nQuedan ' + r.quedan + ' en control.' +
+      (fuera.n > 0 ? '\n\nOjo: hay ' + fuera.n + ' valor(es) fuera de tolerancia o NO OK (' + fuera.det.join(', ') + (fuera.n > fuera.det.length ? '…' : '') + ').' : ''))) return;
+    CERRANDO[f] = true; ENVIANDO[f] = true;
+    var caja = document.getElementById('parte_'+f), card = caja && caja.closest('.lote-card');
+    if (card) card.inert = true;   // no se puede seguir cargando mientras se separan las muestras
+    var bt = document.getElementById('parteok_'+f); if (bt) { bt.disabled = true; bt.textContent = 'Enviando…'; }
+    msg('Enviando ' + r.n + ' piezas… no cierres la pantalla.', true);
+    function listo() { olvidarLote_(f); delete PARTE[f]; delete MUESTRAS[f]; delete SEL_IDX[f]; delete LOTES_SUCIOS[f]; delete CERRANDO[f]; delete ENVIANDO[f]; }
+    esperarLoteLibre_(f, function () {
+      var d = datosCard(f); d.cantidad = r.n; d.hora = horaAhoraCdc();
+      google.script.run
+        .withSuccessHandler(function (x) { listo(); msg(x.msg, true); actualizarInventarios(); grabCargar(); })
+        .withFailureHandler(function (e) {
+          if (yaHecho_(e) || /cambi[oó]: ahora son|ya se envi[oó] una parte/i.test(e.message)) { listo(); msg(e.message, false); actualizarInventarios(); return; }
+          delete CERRANDO[f]; delete ENVIANDO[f];
+          if (card) card.inert = false;
+          msg(e.message, false); infoParte_(f); refrescarEnControl();
+        })
+        .ctlPinEnviarParte(d);
+    });
+  }
+
   function eliminarBorrador(f) {
     if (CERRANDO[f]) return;
     if (!confirm('¿Eliminar este control? El lote vuelve a la lista de espera.')) return;
