@@ -227,7 +227,7 @@
               : '<span class="pill ok">Enviado</span>')
           : '<span class="pill no">En depósito</span>'
       ) + '</td>';
-      return '<tr><td>' + (it.producto || '') + '</td><td>' + (it.medida || '') + '</td><td>' + (it.lote || '') + (it.lavGrueso ? ' <span style="white-space:nowrap;font-size:11px;font-weight:700;color:#0369a1;">· Lav. '+it.lavGrueso+'</span>' : '') + '</td><td>' + (it.teton || '—') + '</td>' +
+      return '<tr><td>' + (it.producto || '') + '</td><td>' + (it.medida || '') + '</td><td>' + (it.lote || '')  + '</td><td>' + (it.teton || '—') + '</td>' +
         '<td class="r">' + (Number(it.disponible) || 0) + '</td>' + est + chk + '</tr>';
     }).join('');
     document.getElementById('lista').innerHTML =
