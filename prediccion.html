@@ -82,7 +82,7 @@
       <b>Si se lo prioriza</b> = la fecha si se lo hace pasar primero en cada sector (solo el tiempo de hacerlo, sin cola).
       <br><b>Primeras en Sala Blanca según la historia de la medida</b> = cuándo llegaron sus primeras piezas a Sala Blanca, en la realidad, los lotes de esa misma medida que estaban igual de avanzados
       (típico – con margen; ver la tabla de abajo). Debajo, la fecha "si se lo controla apenas llega", que es el tiempo de fabricación sin la espera en Control.
-      Cada vez que se abre esta pantalla se guarda lo que predice para cada lote, y cuando el lote llega a Sala Blanca se compara con lo real: con eso se corrige sola.<span id="tTiempos"></span></div>
+      Cada vez que se abre esta pantalla se guarda lo que predice para cada lote, y cuando el lote llega a Sala Blanca se compara con lo real. <b>Las fechas por lote son orientativas</b>: qué lote se controla o se lava primero se decide en el momento. Lavado Final se calcula por tandas (~50 piezas por lote).<span id="tTiempos"></span></div>
     <div class="fila">
       <input id="etaBuscar" placeholder="Buscar lote, producto o medida…" oninput="renderEta()" style="min-width:240px">
       <select id="etaEtapa" onchange="renderEta()"><option value="">Todas las etapas</option></select>
@@ -127,11 +127,12 @@
       <b>Se acaba en Sala Blanca</b> = cuándo no va a haber para envasar con lo que va llegando (puede ser una falta de unos días hasta que llegue lo que está en proceso: eso se arregla priorizando ese lote, no mecanizando).
       <b>Se termina todo</b> = cuándo se consume Sala Blanca + todo lo que ya está en proceso; para esa fecha tiene que estar llegando un lote nuevo.
       <b>Mandar a mecanizar antes de</b> = "se termina todo" menos lo que tardaría hoy un lote nuevo de máquina a Sala Blanca <b>con las colas de hoy</b> (según cómo atiende cada sector: como medida que se está por acabar pasa adelante del resto; "por orden de llegada" queda detrás de todo lo que ya está en proceso). Abajo se ve también el mínimo si se lo pasa primero en todo.
-      <b>Con tetón y sin tetón se cuentan por separado</b> (son productos distintos desde la máquina); debajo de la medida se muestra lo que hay del otro tetón.</div>
+      <b>Basal y Basal Tratado se cuentan juntos</b> (el Tratado sale del Basal común). <b>Monopieza sin tetón se cuenta junto con la con tetón</b> porque hoy no se fabrica; si se vuelve a fabricar, destildá la casilla de abajo. Debajo de la medida está el detalle de cada una.</div>
     <div class="fila">
       <select id="qPrio" onchange="renderQuiebre()"><option value="">Todas</option><option value="urg">Solo urgentes / pronto</option></select>
       <input id="qBuscar" placeholder="Buscar producto o medida…" oninput="renderQuiebre()" style="min-width:220px">
       <label class="mut">Cubrir <select id="qCubrir" onchange="renderQuiebre()"><option value="60">2 meses</option><option value="90" selected>3 meses</option><option value="180">6 meses</option></select> de consumo</label>
+      <label class="mut"><input type="checkbox" id="sinTeton" checked onchange="resimular()"> Monopieza sin tetón no se fabrica: cubrirla con la con tetón</label>
     </div>
     <div class="kpis" id="qKpis"></div>
     <div class="card"><div class="tabla-wrap" id="qLista"><p class="mut">Cargando…</p></div></div>
@@ -181,6 +182,7 @@ var ETAPAS = ['maq','lp','abr','vap','sec','ctrl','lg','bla','lf'];
 var NOM = { maq:'Máquina', lp:'Lavado Primario', abr:'Abrillantado', vap:'Vaporeado', sec:'Lavado Secundario', ctrl:'Control de Calidad',
             lg:'Lavado Grueso', bla:'Blasting', lf:'Lavado Final', sala:'Sala Blanca' };
 var ORDEN_A_ETAPA = ['maq','lp','abr','vap','sec','ctrl','lg','bla','lf','sala'];
+var TANDA_LF = 50;     // Lavado Final lava ~50 piezas de cada lote por vez (medido set-dic 2026)
 var HORIZONTE = 260;   // días hábiles simulados
 
 function $(id){ return document.getElementById(id); }
@@ -191,6 +193,17 @@ function norm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(
 function tet(t){ t = norm(t); if (t === 'true' || t.indexOf('con') === 0) return 'con'; if (t === 'false' || t.indexOf('sin') === 0) return 'sin'; return ''; }
 function esImplante(p){ return /^(monopieza|hexagono|compresivo|cono morse)/.test(norm(p)); }
 function clave(p, t, m){ return norm(p) + '|' + tet(t) + '|' + norm(m).replace(/,/g, '.'); }
+// Para el STOCK algunas piezas se cuentan juntas (28/12/2026):
+//  - Monopieza Basal Tratado sale siempre del Basal común: mismo stock en proceso.
+//  - Monopieza sin tetón hoy no se fabrica: lo que se consumía se cubre con la con tetón (se puede destildar en la pantalla).
+function sinTetonJunto(){ var c = $('sinTeton'); return !c || c.checked; }
+function grupoStock(p, t, m){
+  var n = norm(p);
+  if (n === 'monopieza basal' || n === 'monopieza basal tratado') return { producto: 'Monopieza Basal', teton: tet(t), medida: m };
+  if (n === 'monopieza' && sinTetonJunto()) return { producto: 'Monopieza', teton: 'con', medida: m };
+  return { producto: p, teton: tet(t), medida: m };
+}
+function claveStock(p, t, m){ var g = grupoStock(p, t, m); return clave(g.producto, g.teton, g.medida); }
 function rpc(nombre, args){
   return BIOFIX.sesion.then(function(){ return BIOFIX.supabase.rpc(nombre, args || {}); })
     .then(function(r){ if (r.error) throw new Error(r.error.message); return r.data; });
@@ -202,8 +215,11 @@ function ver(t){
 
 /* ---------- Calendario de días hábiles ---------- */
 var FERIADOS = {};
+// Vacaciones de la planta (primer y último día sin trabajo). Para otro año se agrega otro renglón.
+var VACACIONES = [['2027-01-18', '2027-01-29']];
+function enVacaciones(d){ var x = iso(d); return VACACIONES.some(function(v){ return x >= v[0] && x <= v[1]; }); }
 function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function habil(d){ var w = d.getDay(); return w !== 0 && w !== 6 && !FERIADOS[iso(d)]; }
+function habil(d){ var w = d.getDay(); return w !== 0 && w !== 6 && !FERIADOS[iso(d)] && !enVacaciones(d); }
 function diasHabiles(n){   // hoy (si es hábil) + los siguientes
   var out = [], d = new Date(); d.setHours(12, 0, 0, 0);
   while (out.length < n) { if (habil(d)) out.push(new Date(d)); d.setDate(d.getDate() + 1); }
@@ -258,6 +274,13 @@ function umbralEstancado(e, p){
   return Math.max(30, 2 * med);
 }
 function sumarDias(f, dias){ return new Date(f.getTime() + dias * 86400000); }
+// Suma días corridos de trabajo: los días de vacaciones no cuentan (corren la fecha para adelante)
+function sumarSinVac(f, dias){
+  var d = new Date(f), q = dias; 
+  while (q >= 1) { d = sumarDias(d, 1); if (!enVacaciones(d)) q--; }
+  d = sumarDias(d, q);
+  return aHabil(d);
+}
 function aHabil(f){ var d = new Date(f); d.setHours(12, 0, 0, 0); while (!habil(d)) d.setDate(d.getDate() + 1); return d; }
 var SIM_DIAS = [];
 function prodDias(q, activos){            // días corridos que le faltan a la máquina para terminar q piezas
@@ -283,7 +306,7 @@ function simular(){
     if (!etapa) return;
     var kl = w.lote + '|' + clave(w.producto, w.teton, w.medida);
     var L = lotes[kl] || (lotes[kl] = { lote: w.lote, producto: w.producto, teton: tet(w.teton), medida: w.medida, total: 0, pend: 0, etapas: {},
-                                         primero: null, ultimo: null, estancado: [], clave: clave(w.producto, w.teton, w.medida), r: ruta(w.producto) });
+                                         primero: null, ultimo: null, estancado: [], clave: clave(w.producto, w.teton, w.medida), cs: claveStock(w.producto, w.teton, w.medida), r: ruta(w.producto) });
     var etq = ed.trabajo && etapa !== 'maq' ? etapa + '_t' : etapa;          // "_t" = se está haciendo ahora
     L.etapas[etq] = (L.etapas[etq] || 0) + q; L.total += q;
     if (!ed.trabajo) colaHoy[etapa] = (colaHoy[etapa] || 0) + q;
@@ -303,7 +326,7 @@ function simular(){
     var r = x.L.r, pos = r.indexOf(x.etapa), dRap = 0;
     if (pos < 0) pos = 0;
     for (var i = pos; i < r.length; i++) dRap += (i === pos && x.etapa === 'maq') ? prodDias(x.q, actR) : (x.q / capDe(r[i], false) + 0.5) * 7 / 5;
-    var fr = aHabil(sumarDias(ahora, dRap));
+    var fr = sumarSinVac(ahora, dRap);
     if (!x.L.rapido || fr > x.L.rapido) x.L.rapido = fr;
   });
   ETAPAS.forEach(function(e){ adelante[e].sort(function(a, b){ return a.t - b.t; }); atras[e].sort(function(a, b){ return a.t - b.t; }); });
@@ -321,12 +344,12 @@ function simular(){
   });
   // Stock simulado de Sala Blanca por medida (para saber qué se está por acabar)
   var porStock = $('selOrden').value !== 'fifo', STK = {}, CONS = {};
-  (D.demanda || []).forEach(function(r){ var k = clave(r.producto, r.teton, r.medida);
+  (D.demanda || []).forEach(function(r){ var k = claveStock(r.producto, r.teton, r.medida);
     STK[k] = (STK[k] || 0) + (Number(r.sala_blanca) || 0); CONS[k] = (CONS[k] || 0) + (Number(r.salidas) || 0) / 90; });
   function cobertura(L, dCal){   // días de consumo que cubre hoy Sala Blanca (Infinity = no se consume)
     if (L.testigo) return L.urgente ? 0 : Infinity;
-    var c = CONS[L.clave] || 0; if (c <= 0) return Infinity;
-    return ((STK[L.clave] || 0) - c * dCal) / c;
+    var c = CONS[L.cs] || 0; if (c <= 0) return Infinity;
+    return ((STK[L.cs] || 0) - c * dCal) / c;
   }
   function llegar(L, e, q, d){
     if (d >= N) return;
@@ -334,10 +357,10 @@ function simular(){
     if (e === 'sala') {
       var f = SIM_DIAS[d];
       if (L.testigo) { L.ultimo = f; return; }
-      L.pend -= q; STK[L.clave] = (STK[L.clave] || 0) + q;
+      L.pend -= q; STK[L.cs] = (STK[L.cs] || 0) + q;
       if (!L.primero) L.primero = f;
       L.ultimo = f;
-      var arr = salaPorClave[L.clave] || (salaPorClave[L.clave] = {});
+      var arr = salaPorClave[L.cs] || (salaPorClave[L.cs] = {});
       arr[iso(f)] = (arr[iso(f)] || 0) + q;
       return;
     }
@@ -353,9 +376,9 @@ function simular(){
       for (var ie = ETAPAS.length - 1; ie >= 0; ie--) {
         var ee = ETAPAS[ie];
         masAdelante[ee] = Object.assign({}, acum);
-        [adelante[ee], atras[ee]].forEach(function(c){ c.forEach(function(p){ if (!p.L.testigo) acum[p.L.clave] = (acum[p.L.clave] || 0) + p.q; }); });
+        [adelante[ee], atras[ee]].forEach(function(c){ c.forEach(function(p){ if (!p.L.testigo) acum[p.L.cs] = (acum[p.L.cs] || 0) + p.q; }); });
       }
-      (entrantes[d + 1] || []).forEach(function(x){ if (!x.p.L.testigo) Object.keys(masAdelante).forEach(function(ee){ if (ETAPAS.indexOf(ee) < ETAPAS.indexOf(x.e)) masAdelante[ee][x.p.L.clave] = (masAdelante[ee][x.p.L.clave] || 0) + x.p.q; }); });
+      (entrantes[d + 1] || []).forEach(function(x){ if (!x.p.L.testigo) Object.keys(masAdelante).forEach(function(ee){ if (ETAPAS.indexOf(ee) < ETAPAS.indexOf(x.e)) masAdelante[ee][x.p.L.cs] = (masAdelante[ee][x.p.L.cs] || 0) + x.p.q; }); });
       ETAPAS.forEach(function(e){
         // lo estancado de una medida que se está por acabar no queda al final: pasa con las urgentes
         for (var j = atras[e].length - 1; j >= 0; j--) if (cobertura(atras[e][j].L, dCal) < 30) adelante[e].push(atras[e].splice(j, 1)[0]);
@@ -376,13 +399,14 @@ function simular(){
           if (p.L.testigo) { p.u = p.L.urgente ? 0 : null; return; }
           var cb = cobertura(p.L, dCal);
           if (!(cb < 30)) { p.u = null; return; }
-          var k = p.L.clave, c = CONS[k] || 0;
+          var k = p.L.cs, c = CONS[k] || 0;
           if (falta[k] == null) falta[k] = Math.max(0, c * 30 - ((STK[k] || 0) - c * dCal) - ((masAdelante[e] || {})[k] || 0));
           if (falta[k] <= 0.5) { p.u = null; return; }
           p.u = cb;
-          if (p.q > falta[k] + 0.5) {                 // se separa: lo que hace falta pasa adelante, el resto sigue en su lugar
-            adelante[e].push({ L: p.L, q: p.q - falta[k], t: p.t, u: null });
-            p.q = falta[k];
+          var toma = e === 'lf' ? Math.max(falta[k], TANDA_LF) : falta[k];   // Lavado Final: por tandas, no de a pocas piezas
+          if (p.q > toma + 0.5) {                     // se separa: lo que hace falta pasa adelante, el resto sigue en su lugar
+            adelante[e].push({ L: p.L, q: p.q - toma, t: p.t, u: null });
+            p.q = toma;
           }
           falta[k] -= p.q;
         });
@@ -425,7 +449,7 @@ function simular(){
 function leadNuevo(p){
   var r = ruta(p), k = r.join(',') + ($('selOrden').value !== 'fifo' ? '|urg' : ''), fila = SIM && SIM.lead ? SIM.lead[k] : null, rap = prodDias(200, 1);
   for (var x = 1; x < r.length; x++) rap += (200 / capDe(r[x], false) + 0.5) * 7 / 5;
-  rap = Math.round(rap);
+  rap = Math.round((sumarSinVac(new Date(), rap) - new Date()) / 86400000);
   return { fila: fila == null ? 365 : fila, rapido: rap, finHorizonte: fila == null };
 }
 
@@ -532,7 +556,7 @@ function histLote(L){
   var lm = PF.LM[L.lote + '|' + L.clave];
   if (!lm || lm.tramo === 'fin') return null;
   var hoy = new Date(), h = aHabil(hoy);
-  function fecha(x){ var f = aHabil(sumarDias(hoy, x.d)); return f < h ? h : f; }
+  function fecha(x){ var f = sumarSinVac(hoy, x.d); return f < h ? h : f; }
   var a = resto(lm, 0.5, true), b = resto(lm, 0.8, true), s = resto(lm, 0.5, false);
   var p90 = p90De(lm.kM, lm.kT, lm.kP, lm.tramo), g = PF.G[lm.kM], f50 = fecha(a), f80 = fecha(b);
   if (f80 < f50) f80 = f50;
@@ -547,17 +571,6 @@ function celdaHist(L){
   t += '<br><span class="mut">' + NOM_TRAMO[h.lm.tramo] + ' hace ' + Math.round(h.lm.trans) + ' d · ' + h.n + ' lotes de la medida</span>';
   if (h.atipico) t += '<br><span class="pill nar" title="En este tramo ya lleva más que el 90% de los lotes de esa medida (' + Math.round(h.p90) + ' días)">fuera de lo normal</span>';
   return t;
-}
-// Corrección por lo que se viene errando (solo con 5 lotes evaluados o más de ese producto)
-function sesgoDe(p){
-  var E = (D.evaluacion && D.evaluacion.por_producto) || {}, e = E[p];
-  return e && e.lotes_sim >= 5 && e.sesgo_sim != null ? Number(e.sesgo_sim) : null;
-}
-function celdaCorregida(L){
-  var s = sesgoDe(L.producto);
-  if (s == null || Math.abs(s) < 2) return '';
-  var f = aHabil(sumarDias(L.ultimo, s));
-  return '<br><span class="mut" title="En los últimos lotes de este producto la simulación erró en promedio ' + (s > 0 ? '+' : '') + s + ' días">corregido por el error de los últimos lotes: <b>' + fLarga(f) + '</b></span>';
 }
 function renderPerfil(){
   if (!PF) return;
@@ -596,14 +609,15 @@ function renderEval(){
   var E = D.evaluacion || {}, P = E.por_producto || {}, ks = Object.keys(P).filter(function(k){ return k !== '*' && P[k].lotes > 0; });
   if (!ks.length) {
     $('evalBox').innerHTML = E.desde ? 'Se guarda lo que predice esta pantalla desde el <b>' + fCorta(E.desde) + '</b> (' + n0(E.fotos_guardadas) + ' predicciones). ' +
-      'Todavía no llegaron a Sala Blanca piezas de los lotes que se predijeron. Cuando lleguen, acá se va a ver cuánto erró cada método, y la fecha de "Listo para envasar" se corrige sola con ese error (con 5 lotes completos o más por producto).'
-      : 'A partir de hoy se guarda lo que predice esta pantalla para cada lote. Cuando esos lotes lleguen a Sala Blanca se compara con lo real y la simulación se corrige sola.';
+      'Todavía no llegaron a Sala Blanca piezas de los lotes que se predijeron. Cuando lleguen, acá se va a ver cuánto erró cada método.'
+      : 'A partir de hoy se guarda lo que predice esta pantalla para cada lote. Cuando esos lotes lleguen a Sala Blanca se compara con lo real.';
     return;
   }
   function v(x, s){ return x == null ? '—' : (s && x > 0 ? '+' : '') + x + ' d'; }
   $('evalBox').innerHTML = '<p class="mut" style="margin:0 0 6px">Lo que se predijo para cada lote cada día desde el ' + fCorta(E.desde) + ', comparado con lo que pasó. ' +
+    '<b>Ojo: solo entran los lotes que ya llegaron a Sala Blanca</b>; los que se atrasaron todavía no figuran, así que el error real es mayor. ' +
     '<b>Error típico</b> = cuántos días se erra normalmente (mediana). <b>Sesgo</b> = positivo si llegó más tarde de lo predicho (el modelo fue optimista). ' +
-    'Con 5 lotes completos o más de un producto, la fecha "Listo para envasar" se corrige sola con su sesgo.</p>' +
+    'Por eso no se usa para corregir las fechas.</p>' +
     '<table><thead><tr><th>Producto</th><th class="r">Lotes evaluados</th><th class="r">Primeras piezas: simulación</th><th class="r">Primeras piezas: historia</th>' +
     '<th class="r">Llegó dentro del "con margen"</th><th class="r">Lote completo: simulación</th></tr></thead><tbody>' +
     ks.concat(P['*'] && P['*'].lotes ? ['*'] : []).map(function(k){ var e = P[k];
@@ -615,7 +629,7 @@ function renderEval(){
 }
 // Foto del día: se guarda solo con la configuración por defecto, para que las predicciones sean comparables entre días
 function guardarFoto(){
-  if (!SIM || D.histError || $('selOrden').value !== 'stock' || !$('conInicial').checked || String($('selDias').value) !== '60') return;
+  if (!SIM || D.histError || $('selOrden').value !== 'stock' || !$('conInicial').checked || !sinTetonJunto() || String($('selDias').value) !== '60') return;
   var filas = [];
   Object.keys(SIM.lotes).forEach(function(k){
     var L = SIM.lotes[k], pend = L.total - (L.etapas.sala || 0);
@@ -648,7 +662,8 @@ function cargar(){
     $('gen').textContent = 'Datos al ' + new Date(D.generado).toLocaleString('es-AR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) +
       ' · capacidad medida en los últimos ' + d + ' días. Es una estimación: cambia si se agrega gente, se priorizan lotes o hay paradas.';
     var T = D.tiempos || {};
-    $('tTiempos').innerHTML = '<br>Ritmo usado (piezas por día hábil): ' + ETAPAS.map(function(e){ return NOM[e] + ' ' + n0(capDe(e, true)); }).join(' · ') + '.';
+    $('tTiempos').innerHTML = '<br>Ritmo usado (piezas por día hábil): ' + ETAPAS.map(function(e){ return NOM[e] + ' ' + n0(capDe(e, true)); }).join(' · ') + '.' +
+      '<br><b>Días sin trabajo que se descuentan:</b> sábados, domingos, feriados y vacaciones (' + VACACIONES.filter(function(v){ return v[1] >= iso(new Date()); }).map(function(v){ return v[0].split('-').reverse().join('/') + ' al ' + v[1].split('-').reverse().join('/'); }).join(', ') + ').';
     var sel = $('etaEtapa'); sel.innerHTML = '<option value="">Todas las etapas</option>' + ETAPAS.concat(['sala']).map(function(e){ return '<option value="' + e + '">' + NOM[e] + '</option>'; }).join('');
     prepararCalc(); renderEta(); renderCarga(); renderQuiebre(); renderRend(); renderCotas(); renderPerfil(); renderEval();
     guardarFoto();
@@ -682,13 +697,13 @@ function renderEta(){
     kpi('Fuera de lo normal para su medida', raros, 'llevan más que el 90% de los lotes de esa medida');
   if (!lista.length) { $('etaLista').innerHTML = '<p class="mut">No hay lotes para mostrar.</p>'; return; }
   $('etaLista').innerHTML = '<table><thead><tr><th>Lote</th><th>Producto</th><th>Tetón</th><th>Medida</th><th>Dónde está hoy</th><th class="r">Piezas en proceso</th>' +
-    '<th>Primeras en Sala Blanca</th><th>Listo para envasar</th><th>Si se lo prioriza</th><th>Primeras en Sala Blanca según la historia de la medida</th></tr></thead><tbody>' +
+    '<th>Primeras en Sala Blanca</th><th>Listo para envasar<br><span class="mut">(orientativo)</span></th><th>Si se lo prioriza</th><th>Primeras en Sala Blanca según la historia de la medida</th></tr></thead><tbody>' +
     lista.map(function(L){
       var donde = Object.keys(L.etapas).map(function(e){ var t = /_t$/.test(e), b = e.replace(/_t$/, '');
         return (t ? '<b>En ' + NOM[b] + ' (ahora)</b> ' : NOM[b] + ' ') + n0(L.etapas[e]); }).join(' · ');
       var pend = L.total - (L.etapas.sala || 0);
       var listo = pend <= 0 ? '<span class="pill verde">Ya está en Sala Blanca</span>' :
-        (L.completo && L.ultimo ? '<b>' + fLarga(L.ultimo) + '</b> <span class="mut">(' + habilesHasta(L.ultimo) + ' días háb.)</span>' + celdaCorregida(L) : '<span class="mut">más de 1 año al ritmo actual</span>') +
+        (L.completo && L.ultimo ? '<b>' + fLarga(L.ultimo) + '</b> <span class="mut">(' + habilesHasta(L.ultimo) + ' días háb.)</span>' : '<span class="mut">más de 1 año al ritmo actual</span>') +
         (L.estancado.length ? '<br><span class="pill nar" title="Se lo pone al final de la cola de ese sector">estancado</span> <span class="mut">' + esc(L.estancado.join(' · ')) + '</span>' : '');
       var prim = L.etapas.sala ? 'Ya hay ' + n0(L.etapas.sala) : (L.primero ? fLarga(L.primero) : '—');
       return '<tr><td><b>' + esc(L.lote) + '</b></td><td>' + esc(L.producto) + '</td><td>' + esc(L.teton) + '</td><td>' + esc(L.medida) + '</td>' +
@@ -732,9 +747,23 @@ function calcularQuiebre(){
   // llegadas a Sala Blanca por fecha (calendario) para cada clave
   var lleg = SIM.salaPorClave;
   // WIP total por clave
-  var wip = {};
-  Object.keys(SIM.lotes).forEach(function(kl){ var L = SIM.lotes[kl]; wip[L.clave] = (wip[L.clave] || 0) + (L.total - (L.etapas.sala || 0)); });
-  QUIEBRE = (D.demanda || []).filter(function(r){ return esImplante(r.producto) && Number(r.salidas) > 0; }).map(function(r){
+  var wip = {}, wipDet = {};
+  Object.keys(SIM.lotes).forEach(function(kl){ var L = SIM.lotes[kl]; wip[L.cs] = (wip[L.cs] || 0) + (L.total - (L.etapas.sala || 0));
+    var kk = L.cs + '#' + L.producto + ' ' + L.teton; wipDet[kk] = (wipDet[kk] || 0) + (L.total - (L.etapas.sala || 0)); });
+  // Demanda agrupada (Basal + Basal Tratado; Monopieza con + sin tetón mientras no se fabrique la sin tetón)
+  var GR = {};
+  (D.demanda || []).forEach(function(r){
+    if (!esImplante(r.producto)) return;
+    var g = grupoStock(r.producto, r.teton, r.medida), k = clave(g.producto, g.teton, g.medida);
+    var x = GR[k] || (GR[k] = { producto: g.producto, teton: g.teton, medida: g.medida, salidas: 0, sala_blanca: 0, partes: {} });
+    x.salidas += Number(r.salidas) || 0; x.sala_blanca += Number(r.sala_blanca) || 0;
+    var kp = r.producto + ' ' + tet(r.teton), pt = x.partes[kp] || (x.partes[kp] = { producto: r.producto, teton: tet(r.teton), sala: 0, salidas: 0, wip: 0 });
+    pt.sala += Number(r.sala_blanca) || 0; pt.salidas += Number(r.salidas) || 0;
+  });
+  Object.keys(wipDet).forEach(function(kk){ var c = kk.split('#'), x = GR[c[0]]; if (!x) return;
+    var m = c[1].match(/^(.*) (con|sin|)$/), pt = x.partes[c[1]] || (x.partes[c[1]] = { producto: m ? m[1] : c[1], teton: m ? m[2] : '', sala: 0, salidas: 0, wip: 0 });
+    pt.wip += wipDet[kk]; });
+  QUIEBRE = Object.keys(GR).map(function(k){ return GR[k]; }).filter(function(r){ return r.salidas > 0; }).map(function(r){
     var k = clave(r.producto, r.teton, r.medida), consumo = Number(r.salidas) / 90;
     // "Se acaba": día a día, con lo que va llegando a Sala Blanca según la simulación (puede ser una falta temporaria hasta que llegue lo que está en proceso)
     var stock = Number(r.sala_blanca) || 0, quiebre = null, vuelve = null, f = new Date(hoy), llega = lleg[k] || {};
@@ -756,10 +785,8 @@ function calcularQuiebre(){
     var prio = !agota ? 'ok' : diasLimite <= 0 ? 'urg' : diasLimite <= 14 ? 'pronto' : 'ok';
     var futuro = (Number(r.sala_blanca) || 0) + (wip[k] || 0);
     var necesita = Math.max(0, Math.ceil(consumo * (cubrir + leadCal) - futuro));
-    var kOtro = clave(r.producto, tet(r.teton) === 'con' ? 'sin' : 'con', r.medida);
-    var salaOtro = (D.demanda || []).filter(function(x){ return clave(x.producto, x.teton, x.medida) === kOtro; }).reduce(function(a, x){ return a + (Number(x.sala_blanca) || 0); }, 0);
     return { producto: r.producto, teton: tet(r.teton), medida: r.medida, sala: Number(r.sala_blanca) || 0, wip: wip[k] || 0, total: total, consumo: consumo,
-             otro: { sala: salaOtro, wip: wip[kOtro] || 0, teton: tet(r.teton) === 'con' ? 'sin' : 'con' },
+             partes: Object.keys(r.partes).map(function(k){ return r.partes[k]; }),
              quiebre: quiebre, vuelve: vuelve, agota: agota, limite: limite, diasLimite: diasLimite, prio: prio, lead: leadCal, leadRap: ln.rapido, leadMas: ln.finHorizonte, necesita: necesita,
              poner: necesita ? ponerEnMaquina(r.producto, tet(r.teton), r.medida, necesita).poner : 0 };
   });
@@ -769,7 +796,7 @@ function renderQuiebre(){
   if (!SIM) return;
   calcularQuiebre();
   var q = norm($('qBuscar').value), solo = $('qPrio').value;
-  var lista = QUIEBRE.filter(function(x){ return (!solo || x.prio !== 'ok') && (!q || norm(x.producto + ' ' + x.medida).indexOf(q) >= 0); });
+  var lista = QUIEBRE.filter(function(x){ return (!solo || x.prio !== 'ok') && (!q || norm(x.partes.map(function(y){ return y.producto; }).join(' ') + ' ' + x.medida).indexOf(q) >= 0); });
   var nU = QUIEBRE.filter(function(x){ return x.prio === 'urg'; }).length, nP = QUIEBRE.filter(function(x){ return x.prio === 'pronto'; }).length;
   var sinStock = QUIEBRE.filter(function(x){ return x.sala <= 0; }).length;
   $('qKpis').innerHTML = kpi('Mandar ya a mecanizar', nU, 'lo que hay y lo que está en proceso no alcanza hasta que llegue un lote nuevo') + kpi('Mandar en 2 semanas', nP, '') +
@@ -779,8 +806,11 @@ function renderQuiebre(){
     '<th class="r">Consumo/sem.</th><th>Se acaba en Sala Blanca</th><th>Se termina todo<br><span class="mut">(Sala B. + en proceso)</span></th><th>Mandar a mecanizar antes de</th><th class="r">Faltan</th><th class="r">Poner en máquina</th></tr></thead><tbody>' +
     lista.map(function(x){
       var p = x.prio === 'urg' ? '<span class="pill rojo">Ya</span>' : x.prio === 'pronto' ? '<span class="pill ama">Pronto</span>' : '<span class="pill verde">OK</span>';
-      var otro = (x.otro.sala + x.otro.wip) > 0 ? '<br><span class="mut">' + x.otro.teton + ' tetón: ' + n0(x.otro.sala) + ' en Sala B. · ' + n0(x.otro.wip) + ' en proceso</span>' : '';
-      return '<tr><td>' + p + '</td><td>' + esc(x.producto) + '</td><td>' + esc(x.teton) + '</td><td><b>' + esc(x.medida) + '</b>' + otro + '</td>' +
+      var pp = x.partes.filter(function(y){ return y.sala + y.wip + y.salidas > 0; });
+      var otro = pp.length < 2 ? '' : '<br><span class="mut">' + pp.map(function(y){
+        return (norm(x.producto) === 'monopieza' ? y.teton + ' tetón' : /tratado/i.test(y.producto) ? 'Tratado' : 'Común') + ': ' + n0(y.sala) + ' en Sala B. · ' + n0(y.wip) + ' en proceso · salieron ' + n0(y.salidas); }).join('<br>') + '</span>';
+      var nomP = x.producto === 'Monopieza Basal' ? 'Monopieza Basal (común + Tratado)' : x.producto;
+      return '<tr><td>' + p + '</td><td>' + esc(nomP) + '</td><td>' + esc(x.teton) + '</td><td><b>' + esc(x.medida) + '</b>' + otro + '</td>' +
         '<td class="r">' + n0(x.sala) + '</td><td class="r">' + n0(x.wip) + '</td><td class="r">' + (Math.round(x.consumo * 7 * 10) / 10).toLocaleString('es-AR') + '</td>' +
         '<td>' + (x.quiebre ? (iso(x.quiebre) <= iso(new Date()) ? '<b style="color:#b91c1c">Ya sin stock</b>' : fCorta(x.quiebre) + '/' + String(x.quiebre.getFullYear()).slice(2)) +
                   (x.vuelve ? '<br><span class="mut">vuelve a haber ~' + fCorta(x.vuelve) + ' (llega lo que está en proceso)</span>' : (x.wip > 0 ? '<br><span class="mut">lo en proceso llega en más de 1 año</span>' : '')) : '<span class="mut">más de 1 año</span>') + '</td>' +
