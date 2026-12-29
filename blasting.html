@@ -90,6 +90,20 @@
       tArm: V(g(x, f, 'Tiempo Armado (min)')), tBla: V(g(x, f, 'Tiempo Blastinado (min)')),
       estado: V(g(x, f, 'Estado')), pausaDesde: hora(g(x, f, 'Pausa Desde')) };
   }
+  // 29/12/2026: quiénes hicieron las bandejas de cada lote (las de este ciclo), en orden
+  window.BIOFIX_BLASTING_OPERARIOS = function () {
+    return datos().then(function (d) {
+      var x = I(d), out = {}, ant = {};
+      x.filas.forEach(function (f) {
+        var est = N(g(x, f, 'Estado')), op = T(g(x, f, 'Operario'));
+        if (esControl(x, f) || est === 'reprocesada' || !op) return;
+        var h = est === 'enviada' ? ant : out;   // enviada = de una vuelta anterior, ya controlada
+        var k = claveL(g(x, f, 'Producto'), g(x, f, 'Medida'), g(x, f, 'Lote'));
+        (h[k] = h[k] || []); if (h[k].indexOf(op) < 0) h[k].push(op);
+      });
+      return function (p, m, l, antes) { return (antes ? ant : out)[claveL(p, m, l)] || []; };
+    });
+  };
   function progreso(d, producto, medida, lote) {   // = bndProgresoLote
     var x = I(d), hecho = 0, enProceso = 0, obj = claveL(producto, medida, lote);
     x.filas.forEach(function (f) {
@@ -250,21 +264,21 @@
   *{ box-sizing:border-box; font-family:Arial, sans-serif; }
   body{ background:#f8fafc; padding:16px; color:var(--tx); margin:0; }
   .container{ max-width:960px; margin:0 auto; }
-  h1{ font-size:18px; margin-bottom:16px; color:#0369a1; font-weight:600; }
+  h1{ font-size:18px; margin-bottom:16px; color:#0f172a; font-weight:700; }
   .card{ background:#fff; border:1px solid var(--bx); border-radius:12px; padding:16px; margin-bottom:16px; }
   .card h2{ font-size:14px; margin:0 0 12px 0; color:#1e293b; border-bottom:1px solid #f1f5f9; padding-bottom:6px; }
   .grid-3{ display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
   label{ font-size:12px; color:var(--mut); display:block; margin-bottom:4px; font-weight:600; }
   select, input, textarea{ width:100%; padding:8px; font-size:13px; border:1px solid var(--bx); border-radius:6px; }
   select:focus, input:focus{ border-color:var(--acc); outline:none; }
-  .badge-stock{ background:#e0f2fe; color:#0369a1; font-weight:700; padding:4px; border-radius:4px; text-align:center; font-size:14px; border:1px solid #93c5fd; }
+  .badge-stock{ background:#f1f5f9; color:#0f172a; font-weight:700; padding:7px; border-radius:6px; text-align:center; font-size:14px; border:1px solid var(--bx); }
   .btn{ color:#fff; border:none; padding:10px 18px; font-size:14px; font-weight:600; border-radius:6px; cursor:pointer; margin-top:12px; }
-  .btn-borrador{ background:#fff; color:#b45309; border:1px solid #f59e0b; }
-  .btn-final{ background:#16a34a; }
+  .btn-borrador{ background:#0284c7; }
+  .btn-final{ background:#0284c7; }
   .btn:disabled, button:disabled{ opacity:.5; cursor:default; }
-  .lote-card{ border:1px solid #fde68a; border-radius:10px; padding:12px; margin-bottom:10px; background:#fff; }
-  .lote-card-header{ font-weight:700; font-size:13px; color:#92400e; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
-  .badge-sub{ display:inline-block; padding:2px 10px; border-radius:8px; font-size:11px; font-weight:700; background:#fef3c7; color:#92400e; }
+  .lote-card{ border:1px solid var(--bx); border-radius:10px; padding:12px; margin-bottom:10px; background:#fff; }
+  .lote-card-header{ font-weight:700; font-size:14px; color:#0f172a; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .badge-sub{ display:inline-block; padding:2px 10px; border-radius:8px; font-size:11px; font-weight:700; background:#f1f5f9; color:#334155; }
   .hint{ font-size:11px; color:var(--mut); margin:4px 0 0 0; }
   .tabs{ display:flex; gap:8px; margin-bottom:16px; }
   .tab{ flex:1; padding:11px; text-align:center; font-weight:700; font-size:14px; border:1px solid var(--bx); border-radius:10px; background:#fff; cursor:pointer; color:var(--mut); }
@@ -286,6 +300,20 @@
   .btn-accion{ background:#7c3aed; color:#fff; border:none; padding:12px 18px; font-size:15px; font-weight:800; border-radius:10px; cursor:pointer; width:100%; margin-top:8px; }
   .btn-mini{ border:none; padding:8px 14px; font-size:13px; font-weight:700; border-radius:8px; cursor:pointer; }
   .chip{ font-size:11px; font-weight:700; padding:2px 8px; border-radius:7px; }
+  .ahora{ border:2px solid var(--acc); }
+  .cab{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+  .cab b{ display:block; font-size:16px; }
+  .cab small{ display:block; font-size:13px; color:#475569; margin-top:3px; }
+  .cab .que{ font-size:12px; font-weight:700; color:#0369a1; margin-bottom:3px; }
+  .pau{ display:flex; gap:8px; align-items:center; }
+  .fl{ display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1.3fr) 150px; gap:14px; align-items:center; padding:12px 0; border-top:1px solid var(--bx); }
+  .fl > div:first-child b{ font-size:15px; } .fl small{ display:block; font-size:13px; color:#475569; margin-top:2px; }
+  .fl .est{ font-size:14px; color:#334155; }
+  .fl button{ width:100%; min-height:42px; }
+  .fl.sig{ border-top:none; padding-top:0; } #listaInd .fl:first-child, #listaBorradores .fl:first-child{ border-top:none; }
+  .bl{ background:#fff; color:#0f172a; border:1px solid #cbd5e1; } .ba{ background:#0284c7; color:#fff; border:1px solid #0284c7; }
+  .form-band{ background:#f8fafc; border:1px solid var(--bx); border-radius:10px; padding:14px; margin-bottom:4px; }
+  @media (max-width:600px){ .fl{ grid-template-columns:1fr; gap:8px; } }
   /* Celular: una columna (los campos que ocupaban 2 columnas no fuerzan columnas de más) */
   @media (max-width:600px){
     body{ padding:10px; }
@@ -310,7 +338,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
 
   <div id="paneBla">
-    <div class="card" style="border-color:#93c5fd; background:#f0f9ff;">
+    <div class="card">
       <h2>1. Seleccionar lote para blastinar </h2>
       <div class="grid-3">
         <div><label>Lotes disponibles</label><select id="comboLotes" onchange="seleccionarLote()"></select></div>
@@ -328,8 +356,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       </div>
       <div class="grid-3" style="margin-top:12px;">
         <div><label>Con / Sin Teton (viene del proceso anterior)</label><input id="txtTeton" readonly style="background:#f1f5f9;" placeholder="Se completa solo"></div>
-        <div><label>Cantidad OK</label><input id="txtCantidad" type="number" min="1" step="1"></div>
-        <div><label>Rechazadas</label><input id="txtRechazadas" type="number" min="0" step="1" value="0"></div>
+        <div><label>Cantidad OK</label><input id="txtCantidad" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="1" step="1"></div>
+        <div><label>Rechazadas</label><input id="txtRechazadas" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="0" step="1" value="0"></div>
       </div>
       <div class="grid-3" style="margin-top:12px;">
         <div><label>Responsable (quien controla esta partida)</label>
@@ -339,12 +367,12 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       <div style="margin-top:12px;"><label>Observaciones</label><textarea id="txtObservaciones" rows="2" placeholder="Notas sobre el lote..."></textarea></div>
       <div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap;">
         <span id="msg" style="font-size:13px;"></span>
-        <button class="btn btn-borrador" id="btnBorrador" onclick="guardarBlasting('borrador')">Agregar a blasting (borrador)</button>
+        <button class="btn btn-borrador" id="btnBorrador" onclick="guardarBlasting('borrador')">Agregar a blasting</button>
       </div>
     </div>
-    <div class="card" id="cardEnProceso" style="border-color:#fde68a; background:#fffbeb;">
-      <h2>En blasting (borradores) <span id="cntBorr" style="font-size:12px; background:#fef3c7; color:#92400e; padding:2px 10px; border-radius:8px;">0</span></h2>
-      <p class="hint" style="margin-bottom:10px;">Piezas que se estan blastinando. El borrador se cierra solo cuando se finaliza el Control del lote (pestaña Indicadores/Bandejas); acá solo guardás avances o eliminás por error.</p>
+    <div class="card" id="cardEnProceso">
+      <h2>Lotes en blasting <span id="cntBorr" style="font-size:12px; background:#f1f5f9; color:#334155; padding:2px 10px; border-radius:8px;">0</span></h2>
+      <p class="hint" style="margin-bottom:10px;">Qué lote hace cada uno. Las bandejas y el control se cargan en la otra pestaña, y el lote sale solo de acá cuando se finaliza su control.</p>
       <div id="listaBorradores"><p style="color:var(--mut); font-size:13px;">Cargando...</p></div>
     </div>
   </div>
@@ -355,7 +383,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     <div id="indControl"></div>
     <div id="indZona"><p class="hint">Cargando…</p></div>
     <div class="card">
-      <h2>Progreso de lotes en blasting</h2>
+      <h2 id="titLista">Lotes en blasting</h2>
       <div id="listaInd"><p class="hint">Cargando…</p></div>
     </div>
   </div>
@@ -379,6 +407,61 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     return String(m || e) || 'Error desconocido. Probá de nuevo.';
   }
   // Número entero >= 0: devuelve el número, null si está vacío, NaN si no es un entero válido
+  // 29/12/2026: en las cantidades solo entran números (ni signo menos, ni coma, ni letras)
+  document.addEventListener('input', function(ev){
+    var e = ev.target; if (!e || !e.dataset || !e.dataset.num) return;
+    var s = e.value.replace(/\D/g, '').slice(0, 5); if (s !== e.value) e.value = s;
+  }, true);
+  // 29/12/2026: los topes se avisan mientras se escribe y el botón queda frenado hasta corregir
+  // Confirmación dentro de la pantalla (la del navegador puede estar bloqueada y no aparecer)
+  function preguntar_(titulo, detalle, boton, hacer){
+    var v = document.getElementById('dlg'); if (v) v.remove();
+    var d = document.createElement('div'); d.id = 'dlg';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+    d.innerHTML = '<div class="card" role="dialog" aria-modal="true" style="max-width:420px;width:100%;margin:0;"><b style="font-size:17px;">'+esc_(titulo)+'</b>'+
+      '<div style="font-size:15px;line-height:1.6;color:#334155;margin:10px 0 16px;">'+detalle+'</div>'+
+      '<div style="display:flex;gap:10px;"><button class="btn-mini bl" id="dlgNo" style="flex:1;min-height:48px;">Volver</button><button class="btn-mini ba" id="dlgSi" style="flex:1;min-height:48px;">'+esc_(boton)+'</button></div></div>';
+    document.body.appendChild(d); ULTIMO_TOQUE = Date.now();
+    document.getElementById('dlgNo').onclick = function(){ d.remove(); };
+    document.getElementById('dlgSi').onclick = function(){ d.remove(); hacer(); };
+    document.getElementById('dlgSi').focus();
+  }
+  var AVISO_FIN = '';   // lo último que se terminó, arriba de "¿Con qué lote seguís?"
+  function pintar_(ids, mal){ ids.forEach(function(id){ var e = document.getElementById(id); if (e) e.style.borderColor = mal ? '#b91c1c' : ''; }); }
+  function valor_(id){ var e = document.getElementById(id); return entero_(e ? e.value : '') || 0; }
+  function errControl_(){
+    var total = CTRL_ACTUAL ? Number(CTRL_ACTUAL.cantidad) || 0 : 0, res = document.getElementById('clRes');
+    var rb = res && res.value === 'Re-blastinar', suma = valor_('clRech') + valor_('clPerd') + (rb ? valor_('clReblast') : 0);
+    if (!total) return '';
+    if (suma > total) return 'Te pasás: sumaste ' + suma + ' y el lote tiene ' + total + ' piezas.';
+    return '';
+  }
+  function revisarControl_(){
+    var el = document.getElementById('clResumen'); if (!el) return;
+    var e = errControl_(), total = Number(CTRL_ACTUAL && CTRL_ACTUAL.cantidad) || 0, rb = document.getElementById('clRes').value === 'Re-blastinar';
+    var ok = total - valor_('clRech') - valor_('clPerd') - (rb ? valor_('clReblast') : 0);
+    el.textContent = e || ('De ' + total + ' piezas, siguen como OK: ' + ok);
+    el.style.color = e ? '#b91c1c' : '#334155';
+    pintar_(['clRech','clPerd'].concat(rb ? ['clReblast'] : []), e);
+    var b = document.getElementById('btnFinCtl'); if (b && !BF_OCUPADO.ctl) b.disabled = !!e;
+  }
+  function errRegistro_(){
+    var cb = document.getElementById('comboLotes'), it = cb && cb.value !== '' ? DATA[cb.value] : null; if (!it) return '';
+    var disp = Number(it.disponible) || 0, suma = valor_('txtCantidad') + valor_('txtRechazadas');
+    return suma > disp ? 'Te pasás: sumaste ' + suma + ' y hay ' + disp + ' disponibles.' : '';
+  }
+  function revisarRegistro_(){
+    var e = errRegistro_(), m = document.getElementById('msg');
+    pintar_(['txtCantidad','txtRechazadas'], e);
+    var b = document.getElementById('btnBorrador'); if (b && !BF_OCUPADO.reg) b.disabled = !!e;
+    if (e) { m.textContent = e; m.style.color = '#b91c1c'; } else if (/^Te pasás/.test(m.textContent)) m.textContent = '';
+  }
+  function revisar_(ev){
+    var id = String((ev.target && ev.target.id) || '');
+    if (/^cl(Rech|Perd|Reblast|Res)$/.test(id)) revisarControl_();
+    else if (/^(txtCantidad|txtRechazadas|comboLotes)$/.test(id)) revisarRegistro_();
+  }
+  document.addEventListener('input', revisar_); document.addEventListener('change', revisar_);
   function entero_(v){ var s = String(v == null ? '' : v).trim(); if (s === '') return null; return /^\d+$/.test(s) ? Number(s) : NaN; }
   // Después de guardar: que la próxima lectura vaya a buscar los datos nuevos
   function invalidar_(){ try { if (window.BIOFIX_BLASTING_INVALIDAR) window.BIOFIX_BLASTING_INVALIDAR(); } catch(e){} }
@@ -393,7 +476,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     document.getElementById('paneInd').className = b ? 'hide' : '';
     document.getElementById('tb_bla').className = b ? 'tab active' : 'tab';
     document.getElementById('tb_ind').className = b ? 'tab' : 'tab active';
-    if (!b) cargarBandejaActual();
+    AVISO_FIN = '';
+    if (!b) cargarBandejaActual(); else actualizar(true);
   }
 
 
@@ -525,79 +609,59 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       .withFailureHandler(function(e){ document.getElementById('listaBorradores').innerHTML = '<p style="color:#b91c1c;font-size:13px;">' + esc_(errMsg_(e)) + '</p>'; })
       .blaListar();
   }
- function renderBorradores(list) {
+ // 29/12/2026: listado solo para ver qué lote hace cada uno. Lo único que se puede hacer es eliminar uno que no se empezó.
+  function renderBorradores(list) {
     document.getElementById('cntBorr').textContent = list.length;
     var cont = document.getElementById('listaBorradores');
-    if (!list.length) { cont.innerHTML = '<p style="color:var(--mut);font-size:13px;">No hay piezas en blasting.</p>'; return; }
-
+    if (!list.length) { cont.innerHTML = '<p style="color:var(--mut);font-size:13px;">No hay lotes en blasting.</p>'; return; }
     cont.innerHTML = list.map(function(b){
       var f = Number(b.fila) || 0;
-
-
-
-      var estaEnProceso = (b.estado === "En proceso");
-
-
-      var attrEliminar = estaEnProceso
-        ? 'disabled title="No se puede eliminar un lote que ya está en proceso" style="background:#f1f5f9;color:#94a3b8;border:1px solid #cbd5e1;cursor:not-allowed;margin:0;padding:7px 12px;font-size:12px;"'
-        : 'id="bdel_' + f + '" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;margin:0;padding:7px 12px;font-size:12px;" onclick="eliminar(' + f + ')"';
-
-
-      return '<div class="lote-card">' +
-        '<div class="lote-card-header">' +
-          '<span>' + esc_(b.producto) + ' · ' + esc_(b.medida) + '  <span style="color:#94a3b8;font-weight:400;">(' + esc_(b.lote) + ')</span></span>' +
-          '<span class="badge-sub">en blasting</span>' +
-        '</div>' +
-        '<div class="grid-3">' +
-          '<div><label>Con/Sin Teton</label><input value="' + esc_(b.teton || '—') + '" readonly style="background:#f1f5f9;"></div>' +
-          '<div><label>Cantidad OK</label><input type="number" min="1" step="1" id="bcant_' + f + '" value="' + esc_(b.cantidad) + '"></div>' +
-          '<div><label>Rechazadas</label><input type="number" min="0" step="1" id="brech_' + f + '" value="' + esc_(b.rechazadas || 0) + '"></div>' +
-        '</div>' +
-        '<div class="grid-3" style="margin-top:10px;">' +
-          '<div><label>Responsable</label><input id="bresp_' + f + '" value="' + esc_(b.responsable || '') + '"></div>' +
-          '<div style="grid-column:span 2;"><label>Observaciones</label><input id="bobs_' + f + '" value="' + esc_(b.observaciones || '') + '"></div>' +
-        '</div>' +
-        '<div style="display:flex; gap:8px; justify-content:flex-end; align-items:center; margin-top:10px; flex-wrap:wrap;">' +
-
-          '<button class="btn" ' + attrEliminar + '>🗑 Eliminar</button>' +
-          '<button class="btn" id="bsav_' + f + '" style="background:#0284c7;color:#fff;margin:0;padding:7px 14px;font-size:12px;" onclick="guardarAvance(' + f + ')">💾 Guardar avance</button>' +
-        '</div>' +
-      '</div>';
+      return '<div class="fl"><div><b>'+tl(b.lote)+'</b><small>'+tl(b.producto)+' · '+tl(b.medida)+(b.teton?' · '+esc_(b.teton):'')+'</small></div>'+
+        '<div class="est"><b>'+tl(b.cantidad)+'</b> piezas · <span id="bquien_'+f+'">Lo hace <b>'+(b.responsable ? esc_(b.responsable) : 'sin asignar')+'</b></span>'+
+          (b.observaciones ? '<div style="font-size:13px;color:#64748b;margin-top:2px;">'+esc_(b.observaciones)+'</div>' : '')+'</div>'+
+        '<div id="bacc_'+f+'" style="text-align:right;font-size:13px;color:#64748b;"></div></div>';
     }).join('');
-}
-  function datosCard(f) {
-    return {
-      fila: f, cantidad: entero_(document.getElementById('bcant_' + f).value),
-      rechazadas: entero_(document.getElementById('brech_' + f).value),
-      responsable: document.getElementById('bresp_' + f).value, observaciones: document.getElementById('bobs_' + f).value
-    };
+    // Si ya tiene bandejas, el nombre es el de quien las armó (no el que se puso al cargarlo)
+    ANTES = {};
+    if (window.BIOFIX_BLASTING_OPERARIOS) BIOFIX_BLASTING_OPERARIOS().then(function(de){
+      list.forEach(function(b){
+        var q = de(b.producto, b.medida, b.lote), e = document.getElementById('bquien_' + (Number(b.fila) || 0));
+        var a = de(b.producto, b.medida, b.lote, true);
+        if (!q.length && a.length) {   // volvió a blasting: todavía no se sabe quién lo hace ahora
+          ANTES[claveLote_(b)] = 1;
+          if (e) e.innerHTML = 'Falta armar<div style="font-size:13px;color:#64748b;margin-top:2px;">Antes lo blastinó '+a.map(esc_).join(' y ')+'</div>';
+        }
+        if (e && q.length) e.innerHTML = (q.length > 1 ? 'Lo hacen ' : 'Lo hace ') + '<b>' + q.map(esc_).join(' y ') + '</b>';
+      });
+    }).catch(function(){});
+    // "Eliminar" aparece solo si el lote nunca tuvo una bandeja; si no, dice cuánto lleva
+    google.script.run.withSuccessHandler(function(panel){
+      var av = {}; (panel || []).forEach(function(L){ av[claveLote_(L)] = L; });
+      list.forEach(function(b){
+        var f = Number(b.fila) || 0;
+        google.script.run.withSuccessHandler(function(n){
+          var a = document.getElementById('bacc_' + f), L = av[claveLote_(b)] || {}; if (!a) return;
+          var hecho = Number(L.hecho) || 0, enB = Number(L.enProceso) || 0;
+          if (Number(n) <= 1 && !hecho && !enB)
+            a.innerHTML = '<button class="btn-mini" id="bdel_'+f+'" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;" onclick="eliminar('+f+')">Eliminar</button>';
+          else
+            a.innerHTML = hecho ? '<b>'+hecho+' de '+(Number(L.pedido)||0)+'</b><br>blastinadas' : (enB ? '<b>'+enB+'</b> en bandeja' : 'Ya tuvo bandejas antes');
+        }).withFailureHandler(function(){}).bndProximoNumero(b.producto, b.medida, b.lote);
+      });
+    }).withFailureHandler(function(){}).bndPanel();
   }
-  function botonesCard_(f, on){
-    ['bsav_', 'bdel_'].forEach(function(p){ var b = document.getElementById(p + f); if (b) b.disabled = !on; });
-  }
-  function guardarAvance(f) {
-    var d = datosCard(f);
-    if (d.rechazadas === null) d.rechazadas = 0;
-    if (d.cantidad === null || d.cantidad <= 0) { msg('La cantidad OK tiene que ser mayor a 0.', false); return; }
-    if (isNaN(d.cantidad)) { msg('La cantidad OK tiene que ser un número entero, sin decimales.', false); return; }
-    if (isNaN(d.rechazadas)) { msg('Las rechazadas tienen que ser un número entero, 0 o más.', false); return; }
-    if (ocupado_('bor' + f)) return;
-    botonesCard_(f, false);
-    msg('Guardando…', true);
-    google.script.run
-      .withSuccessHandler(function(r){ libre_('bor' + f); invalidar_(); msg((r && r.msg) || 'Guardado.', true); actualizar(); })
-      .withFailureHandler(function(e){ libre_('bor' + f); invalidar_(); botonesCard_(f, true); msg(errMsg_(e), false); })
-      .blaActualizar(d);
-  }
+  function botonesCard_(f, on){ var b = document.getElementById('bdel_' + f); if (b) b.disabled = !on; }
   function eliminar(f) {
-    if (!confirm('¿Eliminar este borrador? El lote vuelve a la lista de espera de blasting.')) return;
-    if (ocupado_('bor' + f)) return;
-    botonesCard_(f, false);
-    msg('Eliminando…', true);
-    google.script.run
-      .withSuccessHandler(function(r){ libre_('bor' + f); invalidar_(); msg((r && r.msg) || 'Eliminado.', true); actualizar(); })
-      .withFailureHandler(function(e){ libre_('bor' + f); invalidar_(); botonesCard_(f, true); msg(errMsg_(e), false); })
-      .blaEliminar({ fila: f });
+    var x = BORRADORES.filter(function(b){ return Number(b.fila) === Number(f); })[0]; if (!x) return;
+    preguntar_('¿Eliminar el '+x.lote+' del listado?', 'Es para cuando no lo van a hacer. Vuelve a la lista de espera de blasting.', 'Sí, eliminar', function(){
+      if (ocupado_('bor' + f)) return;
+      botonesCard_(f, false);
+      msg('Eliminando…', true);
+      google.script.run
+        .withSuccessHandler(function(r){ libre_('bor' + f); invalidar_(); msg((r && r.msg) || 'Eliminado.', true); actualizar(); })
+        .withFailureHandler(function(e){ libre_('bor' + f); invalidar_(); botonesCard_(f, true); msg(errMsg_(e), false); })
+        .blaEliminar({ fila: f, lote: x.lote, medida: x.medida, producto: x.producto });
+    });
   }
   function msg(t, ok) {
     var m = document.getElementById('msg'); if(!m) return; m.textContent = t; m.style.color = ok ? '#15803d' : '#b91c1c';
@@ -626,37 +690,19 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     if (!m) { if (!ok) alert(t); return; }
     m.textContent = t; m.style.color = ok ? '#15803d' : '#b91c1c';
   }
-  function htmlPausadas_(){
-    if (!BND_PAUSADAS.length) return '';
-    return '<div class="card" style="border-color:#fcd34d;background:#fffbeb;">'+
-      '<h2 style="color:#92400e;">⏸ Bandejas en pausa ('+BND_PAUSADAS.length+')</h2>'+
-      '<p class="hint" style="margin-bottom:8px;">'+(BND_HAY_ACTIVA
-        ? 'Para reanudar una de estas, primero pausá o terminá la bandeja en curso.'
-        : 'Podés iniciar otra bandeja (abajo) o reanudar una de estas.')+'</p>'+
-      BND_PAUSADAS.map(function(p){
-        var e0 = String(p.estado||'').toLowerCase(), etapa = e0==='blastinando' ? 'Blastinando' : (e0==='armado listo' ? 'Armado listo (falta blastinar)' : 'Armando');
-        return '<div style="border:1px solid #fde68a;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">'+
-          '<div style="font-size:13px;"><b>'+tl(p.lote)+'</b> · '+tl(p.producto)+' · '+tl(p.medida)+' · Bandeja '+tl(p.bandeja)+' · '+tl(p.cantidad)+' u.'+
-          '<br><span style="font-size:12px;color:#92400e;">'+etapa+' · en pausa desde '+tl(p.pausaDesde)+(p.motivos?' · '+esc_(p.motivos):'')+'</span></div>'+
-          '<button class="btn-mini" style="background:'+(BND_HAY_ACTIVA?'#cbd5e1':'#16a34a')+';color:#fff;" '+
-            (BND_HAY_ACTIVA ? 'disabled' : 'onclick="reanudar('+(Number(p.fila)||0)+')"')+'>▶ Reanudar</button>'+
-        '</div>';
-      }).join('')+
-      '<span id="pmsg" style="font-size:13px;"></span>'+
-    '</div>';
-  }
-
   function cargarBandejaActual(silencioso){
     if (!silencioso) {
       document.getElementById('indZona').innerHTML = '<p class="hint">Cargando…</p>';
       document.getElementById('indControl').innerHTML = '';
+      PANEL = null; ABIERTO = null; VER_OTROS = false;
+      document.getElementById('listaInd').innerHTML = '';
     }
     cargarControlLote();
     google.script.run
       .withSuccessHandler(function(d){
         BND_PAUSADAS = (d && d.pausadas) || [];
-        BND_HAY_ACTIVA = !!(d && !d.sinActiva);
-        if (BND_HAY_ACTIVA) { renderEnCurso(d); cargarPanel(); return; }
+        BND_HAY_ACTIVA = !!(d && !d.sinActiva); BND_ACT = BND_HAY_ACTIVA ? d : null;
+        if (BND_HAY_ACTIVA) { BND_LOTES = []; BND_COMPLETOS = []; ABIERTO = null; renderEnCurso(d); cargarPanel(); return; }
         CUR_FILA = 0;
         google.script.run
           .withSuccessHandler(function(lotes){
@@ -681,68 +727,136 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
 
 
-  function renderIniciar(){
-    var htmlCompletos='';
-    if (BND_COMPLETOS && BND_COMPLETOS.length){
-      htmlCompletos = BND_COMPLETOS.map(function(L,i){
-        return '<div class="card" data-clave="'+esc_(claveLote_(L))+'" style="border-color:#86efac; background:#f0fdf4; margin-bottom:14px;">'+
-          '<h2 style="color:#15803d;">✅ Lote 100% blastinado — listo para Control</h2>'+
-          '<p style="font-size:13px; color:#166534; margin:0 0 10px;"><b>'+esc_(L.producto)+' · '+esc_(L.medida)+'</b> ('+esc_(L.lote)+') — <b>'+esc_(L.cantidad)+' blastinadas</b></p>'+
-          '<button class="btn btn-final" id="bctl_'+i+'" style="background:#0284c7;width:100%;" onclick="iniciarControlLote('+i+')">🔍 Iniciar Control de '+esc_(L.lote)+'</button>'+
-          '<div style="margin-top:6px;"><span id="fmsg'+i+'" style="font-size:13px;"></span></div>'+
-        '</div>';
-      }).join('');
-    }
+  // 29/12/2026: ya no hay cuadros sueltos (pausadas / listos / iniciar / progreso): todo va en la lista de lotes.
+  function renderIniciar(){ document.getElementById('indZona').innerHTML = ''; }
 
-
-    var hoy=new Date(); var fh=hoy.getFullYear()+'-'+('0'+(hoy.getMonth()+1)).slice(-2)+'-'+('0'+hoy.getDate()).slice(-2);
-    if (!BND_LOTES.length){
-      var avisoSinLotes = BND_COMPLETOS.length
-        ? ''
-        : '<div class="card" style="border-color:#fca5a5; background:#fef2f2;"><h2 style="color:#b91c1c;">No hay lotes en blasting</h2><p style="font-size:13px; color:#7f1d1d; margin:0;">No hay lotes esperando blastinar. En la pestaña <b>Blasting</b> tiene que haber un lote en <b>PARA BLASTING</b>.</p></div>';
-      document.getElementById('indZona').innerHTML = htmlPausadas_() + htmlCompletos + avisoSinLotes;
-      marcarEnControl_();
-      return;
+  var BND_ACT = null;   // bandeja en curso
+  var PANEL = null;     // lotes que devolvió bndPanel
+  var ABIERTO = null;   // clave + tetón del lote con el formulario "Armar bandeja" abierto
+  function claveArmar_(x){ return claveLote_(x) + '|' + String(x.teton || '').trim().toLowerCase(); }
+  function abrirArmar(i){
+    var L = BND_LOTES[i]; if (!L || lotePausado_(L)) return;
+    var k = claveArmar_(L);
+    ABIERTO = (ABIERTO === k) ? null : k;
+    ULTIMO_TOQUE = Date.now();
+    renderLista_(true);
+    var c = document.getElementById('iCant'); if (c) c.focus();
+  }
+  var ANTES = {};   // lotes que volvieron a blasting: no se propone operario, se elige
+  function quienLote_(x){ var k = claveLote_(x); if (ANTES[k]) return ''; var b = BORRADORES.filter(function(y){ return claveLote_(y) === k; })[0]; return b ? String(b.responsable || '').trim() : ''; }
+  function formArmar_(i){
+    var x = BND_LOTES[i];
+    return '<div class="form-band"><input type="hidden" id="iLote" value="'+i+'">'+
+      '<div class="grid-3">'+
+        '<div><label>Piezas en esta bandeja (máx 50, quedan '+esc_(x.cantidad)+')</label><input id="iCant" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="1" max="50" step="1" placeholder="Ej: 50" oninput="chequear50()"><div id="aviso50" style="font-size:12px;font-weight:700;margin-top:4px;"></div></div>'+
+        '<div><label>Operario</label><select id="iOperario"><option value="">— Seleccionar —</option>'+['Javier','Miguel Gomez','Marcos'].map(function(n){ return '<option'+(n === quienLote_(x) ? ' selected' : '')+'>'+n+'</option>'; }).join('')+'</select></div>'+
+        '<div><label>Hora inicio armado (+ orings)</label><input id="iHora" type="time" value="'+horaAhora()+'" oninput="this.dataset.editada=\'1\'"><div class="hint">Si no la cambiás, se guarda la hora en que tocás Iniciar.</div></div>'+
+      '</div>'+
+      '<div style="display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap;">'+
+        '<div style="display:flex;gap:8px;align-items:center;"><label style="margin:0;">N° de bandeja</label><input id="iBandeja" value="—" readonly style="background:#f1f5f9;width:64px;text-align:center;"></div>'+
+        '<span id="imsg" style="font-size:13px;flex:1;"></span>'+
+        '<button class="btn-mini bl" style="min-height:42px;" onclick="abrirArmar('+i+')">Cancelar</button>'+
+        '<button class="btn-mini ba" id="btnIniciar" style="min-height:42px;padding:8px 22px;" onclick="iniciarBandeja()">Iniciar armado</button>'+
+      '</div></div>';
+  }
+  // 29/12/2026: una sola cosa a la vez. Bandeja o control en curso: para pasar a otra hay que pausar o terminar.
+  function ctrlActivo_(){ return !!(CTRL_ACTUAL && !CTRL_ACTUAL.enPausa); }
+  function hayEnCurso_(){ return BND_HAY_ACTIVA || ctrlActivo_(); }
+  function frenar_(aviso){
+    if (!hayEnCurso_()) return false;
+    aviso('Primero pausá o terminá ' + (BND_HAY_ACTIVA ? 'la bandeja' : 'el control') + ' en curso.', false); return true;
+  }
+  function lotePausado_(L){ var k = claveLote_(L); return BND_PAUSADAS.some(function(p){ return claveLote_(p) === k; }); }
+  var VER_OTROS = false;   // con algo en curso, los demás lotes quedan guardados hasta tocar "Ver"
+  function verOtros(){ VER_OTROS = !VER_OTROS; ULTIMO_TOQUE = Date.now(); renderLista_(true); }
+  // Lo que se puede hacer con un lote: [{ orden, txt, btn }]
+  function tareas_(L){
+    var k = claveLote_(L), out = [], libre = !hayEnCurso_(), enCtrl = !!(CTRL_ACTUAL && claveLote_(CTRL_ACTUAL) === k), pedido = L.pedido||0, hecho = L.hecho||0;
+    if (enCtrl) out.push({ orden:0, txt:'<b style="color:#92400e;">Control en pausa</b> desde '+tl(CTRL_ACTUAL.pausaDesde)+' ('+tl(CTRL_ACTUAL.cantidad)+' u.)',
+      btn: libre ? '<button class="btn-mini btn-ctl bl" onclick="reanudarControl()">Reanudar</button>' : '' });
+    BND_COMPLETOS.forEach(function(x,i){
+      if (claveLote_(x) === k && !enCtrl) out.push({ orden:1, txt:'Las '+esc_(x.cantidad)+' blastinadas. <b>Falta el control</b>',
+        btn: !libre ? '' : CTRL_ACTUAL ? '<small>Antes terminá el control en pausa</small>' : '<button class="btn-mini bl" id="bctl_'+i+'" onclick="iniciarControlLote('+i+')">Iniciar control</button><span id="fmsg'+i+'" style="font-size:12px;"></span>' });
+    });
+    BND_PAUSADAS.forEach(function(p){
+      if (claveLote_(p) === k) out.push({ orden:2, txt:'<b style="color:#92400e;">Bandeja '+tl(p.bandeja)+' en pausa</b> desde '+tl(p.pausaDesde)+' ('+tl(p.cantidad)+' u.)',
+        btn: libre ? '<button class="btn-mini btn-band bl" onclick="reanudar('+(Number(p.fila)||0)+')">Reanudar</button>' : '' });
+    });
+    var arm = BND_LOTES.map(function(x,i){ return { x:x, i:i }; }).filter(function(o){ return claveLote_(o.x) === k; });
+    var pausada = lotePausado_(L);
+    arm.forEach(function(o){
+      if (pausada) { out.push({ orden:3, txt:'Faltan <b>'+esc_(o.x.cantidad)+'</b> por armar', btn:'<small>Antes terminá la bandeja en pausa</small>' }); return; }
+      out.push({ orden:3, idx:o.i, txt:'Faltan <b>'+esc_(o.x.cantidad)+'</b> por armar'+(arm.length > 1 && o.x.teton ? ' ('+esc_(o.x.teton)+')' : ''),
+        btn: !libre ? '' : '<button class="btn-mini bl" onclick="abrirArmar('+o.i+')">Armar bandeja</button>' });
+    });
+    if (!out.length) out.push({ orden:4, txt: hecho+' de '+pedido+' blastinadas', btn:'' });
+    return out;
+  }
+  function renderLista_(forzar){
+    var c = document.getElementById('listaInd');
+    if (!c || !PANEL) return;
+    if (!forzar && hayGuardando_()) return;   // no se redibuja mientras se guarda
+    // lo que se estaba escribiendo en "Armar bandeja" no se pierde al redibujar
+    var antes = {};
+    ['iCant','iOperario','iHora'].forEach(function(id){ var e = document.getElementById(id); if (e) antes[id] = { v: e.value, ed: e.dataset.editada }; });
+    var claveAntes = c.dataset.abierto || '';
+    var kCtrl = CTRL_ACTUAL ? claveLote_(CTRL_ACTUAL) : null;
+    var lotes = PANEL.slice(), vistos = {};
+    lotes.forEach(function(L){ vistos[claveLote_(L)] = 1; });
+    BND_PAUSADAS.concat(CTRL_ACTUAL ? [CTRL_ACTUAL] : []).forEach(function(p){ var k = claveLote_(p); if (!vistos[k]) { vistos[k] = 1; lotes.push({ lote:p.lote, producto:p.producto, medida:p.medida, pedido:0, hecho:0, enProceso:0 }); } });
+    var tit = document.getElementById('titLista');
+    // el lote que ya está arriba, en "Ahora", no se repite acá
+    var ACT = BND_HAY_ACTIVA && BND_ACT ? claveLote_(BND_ACT) : null;
+    var hayAhora = hayEnCurso_();
+    if (hayAhora) ABIERTO = null;
+    lotes = lotes.map(function(L){ return { L:L, k:claveLote_(L), t:tareas_(L) }; }).filter(function(o){
+      if (o.k === kCtrl && ctrlActivo_()) return false;
+      return !(o.k === ACT && o.t[0].orden === 4);
+    }).sort(function(a,b){ return a.t[0].orden - b.t[0].orden; });
+    if (!lotes.length) {
+      tit.textContent = hayAhora ? 'Otros lotes' : 'Lotes en blasting';
+      c.innerHTML = (AVISO_FIN && !hayAhora ? '<p style="font-size:14px;margin:0 0 6px;">'+AVISO_FIN+'</p>' : '')+'<p class="hint" style="font-size:13px;">'+(hayAhora ? 'No hay otros lotes en blasting.' : 'No hay lotes en blasting. Se agregan desde la pestaña <b>Blasting</b>.')+'</p>'; ABIERTO = null; return;
     }
-    var opts='<option value="">— Elegí el lote en blasting —</option>'+BND_LOTES.map(function(x,i){
-      return '<option value="'+i+'">'+esc_(x.producto)+' · '+esc_(x.medida)+' ('+esc_(x.lote)+' · '+esc_(x.teton||'')+') — disponible '+esc_(x.cantidad)+'</option>';
-    }).join('');
-    document.getElementById('indZona').innerHTML = htmlPausadas_() + htmlCompletos +
-      '<div class="card" style="border-color:#c4b5fd; background:#faf5ff;">'+
-        '<h2 style="color:#6d28d9;">Iniciar bandeja (armado)</h2>'+
-        '<div style="margin-bottom:12px;"><label>Lote en blasting</label><select id="iLote" onchange="onLote()">'+opts+'</select></div>'+
-        '<div class="grid-3">'+
-          '<div><label>Fecha</label><input id="iFecha" type="date" value="'+fh+'" disabled style="background:#f1f5f9;"></div>'+
-          '<div><label>N° Bandeja (automático)</label><input id="iBandeja" value="'+esc_(PROXIMA_BANDEJA)+'" readonly style="background:#f1f5f9;"></div>'+
-          '<div><label>Operario</label><select id="iOperario"><option value="">— Seleccionar —</option><option>Javier</option><option>Miguel Gomez</option><option>Marcos</option></select></div>'+
-        '</div>'+
-        '<div class="grid-3" style="margin-top:12px;">'+
-          '<div><label>Cuántas piezas van en esta bandeja (máx 50)</label><input id="iCant" type="number" min="1" max="50" step="1" placeholder="Ej: 50" oninput="chequear50()"><div id="aviso50" style="font-size:12px;font-weight:700;margin-top:4px;"></div></div>'+
-          '<div><label>Hora inicio armado (+ orings)</label><input id="iHora" type="time" value="'+horaAhora()+'" oninput="this.dataset.editada=\'1\'"><div class="hint">Si no la cambiás, se guarda la hora del momento en que tocás Iniciar.</div></div>'+
-          '<div style="display:flex;align-items:flex-end;"><button class="btn btn-final" id="btnIniciar" style="background:#7c3aed;width:100%;" onclick="iniciarBandeja()">Iniciar armado ▶</button></div>'+
-        '</div>'+
-        '<div style="margin-top:8px;"><span id="imsg" style="font-size:13px;"></span></div>'+
-      '</div>';
-    marcarEnControl_();
+    // Armando una bandeja: se ve solamente ese lote
+    var enForm = null;
+    if (ABIERTO) lotes.forEach(function(o){ o.t.forEach(function(t){ if (t.idx != null && !enForm && claveArmar_(BND_LOTES[t.idx]) === ABIERTO) enForm = { o:o, i:t.idx }; }); });
+    var hayForm = !!enForm;
+    if (hayAhora || hayForm) AVISO_FIN = '';
+    var aviso = AVISO_FIN ? '<p style="background:#f1f5f9;border-radius:8px;padding:11px 14px;font-size:14px;margin:0 0 6px;">'+AVISO_FIN+'</p>' : '';
+    if (hayForm) {
+      tit.textContent = 'Armar bandeja';
+      c.innerHTML = '<div style="margin-bottom:12px;"><b style="font-size:16px;">'+tl(enForm.o.L.lote)+'</b><div style="font-size:13px;color:#475569;margin-top:2px;">'+tl(enForm.o.L.producto)+' · '+tl(enForm.o.L.medida)+(BND_LOTES[enForm.i].teton?' · '+esc_(BND_LOTES[enForm.i].teton):'')+'</div></div>'+formArmar_(enForm.i);
+    } else if (hayAhora && !VER_OTROS) {
+      tit.textContent = 'Otros lotes';
+      c.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;"><span style="font-size:14px;color:#475569;">Hay '+lotes.length+(lotes.length === 1 ? ' lote más' : ' lotes más')+' en blasting</span><button class="btn-mini bl" style="min-height:42px;width:150px;" onclick="verOtros()">Ver</button></div>';
+    } else {
+      tit.textContent = hayAhora ? 'Otros lotes' : '¿Con qué lote seguís?';
+      c.innerHTML = aviso + (hayAhora ? '<p style="font-size:13px;color:#475569;margin:0 0 6px;">Para seguir con otro lote, primero pausá o terminá '+(BND_HAY_ACTIVA ? 'la bandeja' : 'el control')+' de arriba.</p>' : '')+
+        lotes.map(function(o){
+          return o.t.map(function(t, n){
+            return '<div class="fl'+(n ? ' sig' : '')+'"><div>'+(n ? '' : '<b>'+tl(o.L.lote)+'</b><small>'+tl(o.L.producto)+' · '+tl(o.L.medida)+'</small>')+'</div><div class="est">'+t.txt+'</div><div>'+t.btn+'</div></div>';
+          }).join('');
+        }).join('')+
+        (hayAhora ? '<div style="text-align:right;"><button class="btn-mini" style="background:none;color:#0369a1;" onclick="verOtros()">Ocultar</button></div>' : '')+
+        '<span id="pmsg" style="font-size:13px;"></span>';
+    }
+    c.dataset.abierto = hayForm ? ABIERTO : '';
+    if (!hayForm) { ABIERTO = null; return; }
+    if (claveAntes === ABIERTO) ['iCant','iOperario','iHora'].forEach(function(id){
+      var e = document.getElementById(id), a = antes[id]; if (!e || !a) return;
+      if (id === 'iHora') { if (a.ed) { e.value = a.v; e.dataset.editada = a.ed; } } else e.value = a.v;
+    });
+    onLote();   // trae el N° de bandeja y revisa la cantidad
   }
   /* 23/12/2026: el lote que ya está en control no se vuelve a ofrecer en "listo para Control",
    * y en la tabla de progreso figura "En control". */
   function claveLote_(x){
     return [x.producto, x.medida, x.lote].map(function(t){ return String(t == null ? '' : t).replace(/\s+/g,' ').trim().toLowerCase(); }).join('|');
   }
-  function marcarEnControl_(){
-    var k = CTRL_ACTUAL ? claveLote_(CTRL_ACTUAL) : null;
-    Array.prototype.forEach.call(document.querySelectorAll('#indZona .card[data-clave]'), function(c){
-      c.style.display = (c.getAttribute('data-clave') === k) ? 'none' : '';
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('#listaInd td[data-completo]'), function(td){
-      var esta = td.getAttribute('data-completo') === k;
-      td.textContent = esta ? (CTRL_ACTUAL.enPausa ? '⏸ Control en pausa' : '🔍 En control') : '✅ 100% blastinado — pasa a Control';
-    });
-  }
+  function marcarEnControl_(){ renderLista_(); }
   function iniciarControlLote(i){
     var L=BND_COMPLETOS[i]; if(!L) return;
-    if (ocupado_('ctlini')) return;
+    if (frenar_(pmsg_) || ocupado_('ctlini')) return;
     var fm=document.getElementById('fmsg'+i), bt=document.getElementById('bctl_'+i);
     if(bt) bt.disabled = true;
     if(fm){ fm.textContent='Iniciando control…'; fm.style.color='#15803d'; }
@@ -766,11 +880,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   }
   function chequear50(){
     var idx=document.getElementById('iLote').value, el=document.getElementById('iCant'), a=document.getElementById('aviso50');
-    if(!el||!a) return; var v=Number(el.value)||0;
-    if(idx!=='' && BND_LOTES[idx]){ var disp=BND_LOTES[idx].cantidad||0; if(v>disp){ a.textContent='⚠ No hay más de '+disp+' disponibles en ese lote.'; a.style.color='#b91c1c'; return; } }
-    if(v>50){ a.textContent='⚠ Máximo 50 por bandeja.'; a.style.color='#b91c1c'; }
-    else if(v===50){ a.textContent='Bandeja llena (50).'; a.style.color='#b45309'; }
-    else a.textContent='';
+    if(!el||!a) return;
+    var v=Number(el.value)||0, disp=(idx!=='' && BND_LOTES[idx]) ? (BND_LOTES[idx].cantidad||0) : 0, mal='';
+    if (el.value !== '' && v <= 0) mal = 'Tiene que ser 1 o más.';
+    else if (v > 50) mal = 'Máximo 50 por bandeja.';
+    else if (v > disp) mal = 'En ese lote quedan '+disp+'.';
+    a.textContent = mal; a.style.color = '#b91c1c'; el.style.borderColor = mal ? '#b91c1c' : '';
+    var b = document.getElementById('btnIniciar'); if (b && !BF_OCUPADO.ini) b.disabled = !!mal || v <= 0;
   }
   function iniciarBandeja(){
     var idx=document.getElementById('iLote').value;
@@ -788,7 +904,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       operario:document.getElementById('iOperario').value, producto:L.producto, lote:L.lote, medida:L.medida, teton:L.teton,
       cantidad:cant, hora:hora };
     if(!p.operario){ imsg('Elegí el operario.', false); return; }
-    if (ocupado_('ini')) return;
+    if (lotePausado_(L)) { imsg('Este lote tiene una bandeja en pausa: terminala antes de armar otra.', false); return; }
+    if (frenar_(imsg) || ocupado_('ini')) return;
     var bt=document.getElementById('btnIniciar'); if(bt) bt.disabled=true;
     imsg('Guardando…', true);
     google.script.run
@@ -799,6 +916,8 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
 
 
+  // El responsable es el que inició la bandeja: no se cambia a mitad de camino
+  function respFijo_(id, op){ return String(op||'').trim() ? '<input id="'+id+'" value="'+esc_(op)+'" readonly tabindex="-1" style="background:#f1f5f9;">' : selResp(id, ''); }
   function selResp(id, def){ var ops=['Javier','Miguel Gomez','Marcos']; var o=ops.map(function(x){return '<option'+(x===def?' selected':'')+'>'+x+'</option>';}).join(''); return '<select id="'+id+'">'+o+'</select>'; }
   function renderEnCurso(d){
     CUR_FILA = (d && d.fila) || CUR_FILA;
@@ -806,49 +925,48 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     var enPausa = !!(d.pausaDesde && String(d.pausaDesde).trim());
     var est = String(d.estado||'').toLowerCase();
     var carteles = {
-      'armando':['ARMANDO LA BANDEJA','#ede9fe','#6d28d9'],
-      'armado listo':['Armado listo — empezá el blastinado','#fef9c3','#854d0e'],
-      'blastinando':['BLASTINANDO','#dbeafe','#1d4ed8']
+      'armando':['ARMANDO LA BANDEJA','#f1f5f9','#0f172a'],
+      'armado listo':['ARMADO LISTO, FALTA BLASTINAR','#f1f5f9','#0f172a'],
+      'blastinando':['BLASTINANDO','#f1f5f9','#0f172a']
     };
-    var c = enPausa ? ['⏸ EN PAUSA','#fde68a','#92400e'] : (carteles[est] || ['—','#f1f5f9','#334155']);
+    var c = enPausa ? ['EN PAUSA','#fff7ed','#9a3412'] : (carteles[est] || ['—','#f1f5f9','#334155']);
 
     function fila(label, val){ return '<div style="flex:1;min-width:120px;"><label>'+label+'</label><input value="'+tl(val)+'" readonly style="background:#f1f5f9;"></div>'; }
-    function pasoBox(cls, titulo, chip, cuerpo){ return '<div style="border:1px solid '+(cls==='act'?'#7c3aed':(cls==='ok'?'#bbf7d0':'#e2e8f0'))+';background:'+(cls==='act'?'#faf5ff':(cls==='ok'?'#f0fdf4':'#fff'))+';border-radius:10px;padding:12px;margin-bottom:10px;"><div style="font-weight:700;font-size:13px;display:flex;justify-content:space-between;margin-bottom:8px;"><span>'+titulo+'</span>'+(chip||'')+'</div>'+cuerpo+'</div>'; }
-    function chipOK(t){ return '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:7px;background:#dcfce7;color:#15803d;">✓ '+esc_(t)+' min</span>'; }
+    function pasoBox(cls, titulo, chip, cuerpo){ return '<div style="border:1px solid '+(cls==='act'?'#0284c7':'#e2e8f0')+';background:'+'#fff'+';border-radius:10px;padding:12px;margin-bottom:10px;"><div style="font-weight:700;font-size:13px;display:flex;justify-content:space-between;margin-bottom:8px;"><span>'+titulo+'</span>'+(chip||'')+'</div>'+cuerpo+'</div>'; }
+    function chipOK(t){ return '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:7px;background:#f1f5f9;color:#334155;">✓ '+esc_(t)+' min</span>'; }
     function btn(txt,color,onclick){ return '<button class="btn-band" style="background:'+color+';color:#fff;border:none;padding:12px 18px;font-size:15px;font-weight:800;border-radius:10px;cursor:pointer;width:100%;margin-top:8px;" onclick="'+onclick+'">'+txt+'</button>'; }
     function botonesPausa(){
-      if(enPausa) return btn('▶ Reanudar (volví)','#16a34a','reanudar()');
-      return '<div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">'+
+      if(enPausa) return '<button class="btn-mini btn-band ba" onclick="reanudar()">Reanudar</button>';
+      return '<div class="pau">'+
         '<select id="eMotivo" style="width:auto;"><option>Otra prioridad</option><option>Baño</option><option>Comida</option><option>Fin de Jornada</option></select>'+
-        '<button class="btn-band" style="background:#b45309;color:#fff;border:none;padding:9px 14px;font-weight:700;border-radius:8px;cursor:pointer;" onclick="pausar()">⏸ Pausa</button></div>';
+        '<button class="btn-band" style="background:#fff;color:#334155;border:1px solid #cbd5e1;padding:9px 14px;font-weight:700;border-radius:8px;cursor:pointer;" onclick="pausar()">Pausa</button></div>';
     }
 
-    var cuA = '<div style="display:flex;gap:12px;flex-wrap:wrap;">'+fila('Inicio', d.hIniArm)+fila('Fin', d.hFinArm)+fila('Pausa (min)', d.pausaArm||0)+'</div>';
-    if(est==='armando'){ cuA += botonesPausa(); if(!enPausa){ cuA += '<div class="grid-3" style="margin-top:8px;"><div><label>Responsable armado</label>'+selResp('respArmado',d.operario)+'</div><div style="grid-column:2/4;"><label>Observación del armado (opcional)</label><input id="obsArmado" placeholder="Ej: faltaban orings..."></div></div>'; cuA += btn('Terminé el armado ✓','#7c3aed',"marcar('finArmado')"); } }
+    var compacto = function(ini, fin){ return ini ? '<div style="font-size:13px;color:#475569;">'+tl(ini)+' a '+tl(fin)+'</div>' : ''; };
+    var cuA = d.hFinArm ? compacto(d.hIniArm, d.hFinArm) : '<div style="display:flex;gap:12px;flex-wrap:wrap;">'+fila('Inicio', d.hIniArm)+fila('Fin', d.hFinArm)+fila('Pausa (min)', d.pausaArm||0)+'</div>';
+    if(est==='armando'){ if(!enPausa){ cuA += '<div class="grid-3" style="margin-top:8px;"><div><label>Responsable armado</label>'+respFijo_('respArmado',d.operario)+'</div><div style="grid-column:2/4;"><label>Observación del armado (opcional)</label><input id="obsArmado" placeholder="Ej: faltaban orings..."></div></div>'; cuA += btn('Terminé el armado ✓','#0284c7',"marcar('finArmado')"); } }
     var pA = pasoBox(d.hFinArm?'ok':(est==='armando'?'act':''), '1) Armado (+ orings)', d.tArm!==''&&d.hFinArm?chipOK(d.tArm):'', cuA);
 
-    var cuB = '<div style="display:flex;gap:12px;flex-wrap:wrap;">'+fila('Inicio', d.hIniBla)+fila('Fin', d.hFinBla)+fila('Pausa (min)', d.pausaBla||0)+'</div>';
-    if(est==='armado listo'){ cuB += botonesPausa(); if(!enPausa) cuB += btn('Empezar el blastinado ▶','#1d4ed8',"marcar('iniBlast')"); }
-    if(est==='blastinando'){ cuB += botonesPausa(); if(!enPausa){ cuB += '<div class="grid-3" style="margin-top:8px;"><div><label>Responsable blastinado</label>'+selResp('respBlast',d.operario)+'</div><div style="grid-column:2/4;"><label>Observación del blastinado (opcional)</label><input id="obsBlast" placeholder="Ej: ..."></div></div>'; cuB += btn('Terminé el blastinado ✓ (bandeja lista)','#1d4ed8',"marcar('finBlast')"); } }
+    var cuB = d.hFinBla ? compacto(d.hIniBla, d.hFinBla) : !d.hIniBla ? '' : '<div style="display:flex;gap:12px;flex-wrap:wrap;">'+fila('Inicio', d.hIniBla)+fila('Fin', d.hFinBla)+fila('Pausa (min)', d.pausaBla||0)+'</div>';
+    if(est==='armado listo'){ if(!enPausa) cuB += btn('Empezar el blastinado ▶','#0284c7',"marcar('iniBlast')"); }
+    if(est==='blastinando'){ if(!enPausa){ cuB += '<div class="grid-3" style="margin-top:8px;"><div><label>Responsable blastinado</label>'+respFijo_('respBlast',d.operario)+'</div><div style="grid-column:2/4;"><label>Observación del blastinado (opcional)</label><input id="obsBlast" placeholder="Ej: ..."></div></div>'; cuB += btn('Terminé el blastinado ✓ (bandeja lista)','#0284c7',"marcar('finBlast')"); } }
     var pB = pasoBox(d.hFinBla?'ok':(est==='blastinando'||est==='armado listo'?'act':''), '2) Blastinado', d.tBla!==''&&d.hFinBla?chipOK(d.tBla):'', cuB);
 
     document.getElementById('indZona').innerHTML =
-      '<div class="card" style="border-color:#a78bfa;">'+
-        '<div style="font-size:16px;font-weight:800;padding:10px 14px;border-radius:10px;text-align:center;margin-bottom:12px;background:'+c[1]+';color:'+c[2]+';">'+c[0]+'</div>'+
-        '<div style="font-size:13px;color:#1e293b;margin-bottom:6px;font-weight:600;text-align:center;">'+tl(d.lote)+' · '+tl(d.producto)+' · '+tl(d.medida)+' · Bandeja '+tl(d.bandeja)+' · <span style="color:#6d28d9;">'+tl(d.cantidad)+' implantes</span> · '+tl(d.operario)+'</div>'+
-        '<div id="panelPromedio" style="text-align:center;margin-bottom:12px;font-size:12px;color:#64748b;">…</div>'+
+      '<div class="card ahora">'+
+        '<div class="cab"><div><div class="que">AHORA · '+c[0]+'</div><b>'+tl(d.lote)+' · Bandeja '+tl(d.bandeja)+'</b><small>'+tl(d.producto)+' · '+tl(d.medida)+' · '+tl(d.cantidad)+' implantes · '+tl(d.operario)+'</small></div>'+botonesPausa()+'</div>'+
+        '<div id="panelPromedio" style="margin-bottom:12px;font-size:12px;color:#64748b;">…</div>'+
         pA + pB +
         (d.motivos?'<div style="font-size:11px;color:#92400e;margin-top:8px;">Pausas: '+esc_(d.motivos)+'</div>':'')+
         '<div style="margin-top:8px;"><span id="imsg" style="font-size:13px;"></span></div>'+
       '</div>';
 
-    document.getElementById('indZona').insertAdjacentHTML('beforeend', htmlPausadas_());
     google.script.run.withSuccessHandler(function(pr){
       var el=document.getElementById('panelPromedio'); if(!el) return;
       if(pr && pr.hay){
-        el.innerHTML='<span style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:4px 10px;color:#1d4ed8;">📊 Tiempo estimado ('+esc_(pr.n)+' bandejas) — Armado: <b>'+esc_(pr.armado)+'</b> min · Blastinado: <b>'+esc_(pr.blastinado)+'</b> min</span>';
+        el.innerHTML='<span style="color:#475569;">Tiempo estimado ('+esc_(pr.n)+' bandejas) — Armado: <b>'+esc_(pr.armado)+'</b> min · Blastinado: <b>'+esc_(pr.blastinado)+'</b> min</span>';
       } else {
-        el.innerHTML='<span style="color:#94a3b8;">📊 Promedio: faltan datos ('+esc_((pr&&pr.n)||0)+'/'+esc_((pr&&pr.minimo)||20)+' bandejas de este tipo+medida)</span>';
+        el.innerHTML='<span style="color:#94a3b8;">Promedio: faltan datos ('+esc_((pr&&pr.n)||0)+'/'+esc_((pr&&pr.minimo)||20)+' bandejas de este tipo+medida)</span>';
       }
     }).withFailureHandler(function(){ var el=document.getElementById('panelPromedio'); if(el) el.textContent=''; }).bndPromedio(d.producto, d.medida);
   }
@@ -858,40 +976,39 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   function renderControlLote(ctrl){
     CTRL_ACTUAL = ctrl || null;
     marcarEnControl_();
-    if (!ctrl) { document.getElementById('indControl').innerHTML = ''; return; }
+    if (!ctrl || ctrl.enPausa) { document.getElementById('indControl').innerHTML = ''; return; }   // en pausa: se reanuda desde la lista
     var enPausa = !!ctrl.enPausa;
-    var estadoTxt = enPausa ? '⏸ CONTROL EN PAUSA' : '🔍 CONTROL EN CURSO';
-    var estadoColor = enPausa ? '#92400e;background:#fde68a;' : '#0369a1;background:#e0f2fe;';
+    var estadoTxt = enPausa ? 'CONTROL EN PAUSA' : 'CONTROL EN CURSO';
     var botonPausa = enPausa
-      ? '<button class="btn-mini btn-ctl" style="background:#16a34a;color:#fff;" onclick="reanudarControl()">▶ Reanudar</button>'
+      ? '<button class="btn-mini btn-ctl" style="background:#0284c7;color:#fff;" onclick="reanudarControl()">Reanudar</button>'
       : '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'+
           '<select id="ctrlMotivo" style="width:auto;"><option>Otra prioridad</option><option>Baño</option><option>Comida</option><option>Otro motivo</option></select>'+
-          '<button class="btn-mini btn-ctl" style="background:#b45309;color:#fff;" onclick="pausarControl()">⏸ Pausa</button>'+
+          '<button class="btn-mini btn-ctl" style="background:#fff;color:#334155;border:1px solid #cbd5e1;" onclick="pausarControl()">Pausa</button>'+
         '</div>';
     document.getElementById('indControl').innerHTML =
-      '<div class="card" style="border-color:#0ea5e9; background:#f0f9ff;">'+
-        '<div style="font-size:15px;font-weight:800;padding:8px 14px;border-radius:10px;text-align:center;margin-bottom:10px;color:'+estadoColor+'">'+estadoTxt+'</div>'+
-        '<div style="font-size:13px;color:#1e293b;margin-bottom:6px;font-weight:600;">'+tl(ctrl.producto)+' · '+tl(ctrl.medida)+' ('+tl(ctrl.lote)+') · '+tl(ctrl.cantidad)+' piezas'+(ctrl.teton?' · '+esc_(ctrl.teton):'')+'</div>'+
-        '<div style="font-size:12px;color:var(--mut);margin-bottom:10px;">Inicio: <b>'+tl(ctrl.horaInicio)+'</b> · Pausas: <b>'+esc_(ctrl.pausaMin||0)+' min</b>'+(enPausa?' · <span style="color:#b45309;font-weight:700;">en pausa desde '+tl(ctrl.pausaDesde)+'</span>':'')+'</div>'+
-        botonPausa +
+      '<div class="card ahora">'+
+        '<div class="cab"><div><div class="que">AHORA · '+estadoTxt+'</div><b>'+tl(ctrl.lote)+'</b><small>'+tl(ctrl.producto)+' · '+tl(ctrl.medida)+(ctrl.teton?' · '+esc_(ctrl.teton):'')+' · '+tl(ctrl.cantidad)+' piezas</small>'+
+          '<small>Inicio '+tl(ctrl.horaInicio)+' · Pausas '+esc_(ctrl.pausaMin||0)+' min'+(enPausa?' · <span style="color:#92400e;font-weight:700;">en pausa desde '+tl(ctrl.pausaDesde)+'</span>':'')+'</small></div>'+botonPausa+'</div>'+
         (enPausa ? '' :
           '<div class="grid-3" style="margin-top:12px;">'+
             '<div><label>Resultado</label><select id="clRes" onchange="toggleReblast()"><option value="">— Seleccionar —</option><option>OK</option><option>Re-blastinar</option></select></div>'+
-            '<div><label>Rechazadas (se descartan)</label><input id="clRech" type="number" min="0" step="1" value="0"></div>'+
-            '<div><label>Pérdidas (se descartan)</label><input id="clPerd" type="number" min="0" step="1" value="0"></div>'+
+            '<div><label>Rechazadas (se descartan)</label><input id="clRech" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="0" step="1" value="0"></div>'+
+            '<div><label>Pérdidas (se descartan)</label><input id="clPerd" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="0" step="1" value="0"></div>'+
           '</div>'+
           '<div id="clReblastWrap" style="display:none;margin-top:12px;">'+
             '<label>¿Cuántas piezas van a Re-blastinar? (el resto sigue de largo como OK)</label>'+
-            '<input id="clReblast" type="number" min="0" step="1" value="0">'+
+            '<input id="clReblast" type="text" inputmode="numeric" data-num="1" autocomplete="off" min="0" step="1" value="0">'+
           '</div>'+
           '<div class="grid-3" style="margin-top:12px;">'+
             '<div><label>Responsable del control</label>'+selResp('clResp','')+'</div>'+
             '<div style="grid-column:2/4;"><label>Observaciones</label><input id="clObs" placeholder="Notas..."></div>'+
           '</div>'+
-          '<button class="btn-accion btn-ctl" style="background:#16a34a;" onclick="finalizarControlLote()">Finalizar Control ✓</button>'
+          '<p id="clResumen" style="font-size:14px;font-weight:700;margin:12px 0 4px;"></p>'+
+          '<button class="btn-accion btn-ctl" id="btnFinCtl" style="background:#0284c7;" onclick="finalizarControlLote()">Finalizar Control ✓</button>'
         ) +
         '<div style="margin-top:8px;"><span id="cmsg" style="font-size:13px;"></span></div>'+
       '</div>';
+    revisarControl_();
   }
   function toggleReblast(){
     var res = document.getElementById('clRes') ? document.getElementById('clRes').value : '';
@@ -899,7 +1016,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     if (!wrap) return;
     wrap.style.display = (res === 'Re-blastinar') ? 'block' : 'none';
   }
-  function cmsg(t, ok){ var m=document.getElementById('cmsg'); if(m){ m.textContent=t; m.style.color=ok?'#15803d':'#b91c1c'; if(ok) setTimeout(function(){ if(m.textContent===t) m.textContent=''; },4000);} }
+  function cmsg(t, ok){ var m=document.getElementById('cmsg') || document.getElementById('pmsg'); if(m){ m.textContent=t; m.style.color=ok?'#15803d':'#b91c1c'; if(ok) setTimeout(function(){ if(m.textContent===t) m.textContent=''; },4000);} }
   // Un solo toque por botón: mientras el servidor no responde, un segundo toque no hace nada
   // (así no aparece "Ya está en pausa" / "No está en pausa" por tocar dos veces, ni se crean bandejas repetidas).
   var BF_OCUPADO = {};
@@ -917,9 +1034,10 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     var mot = document.getElementById('ctrlMotivo') ? document.getElementById('ctrlMotivo').value : '';
     botones_('.btn-ctl', false);
     cmsg('Guardando…', true);
-    google.script.run.withSuccessHandler(function(r){ libre_('ctl'); invalidar_(); renderControlLote(r); }).withFailureHandler(function(e){ libre_('ctl'); invalidar_(); botones_('.btn-ctl', true); errPausa_(e, cmsg); }).bndPausarControl({ motivo:mot, hora:horaAhora() });
+    google.script.run.withSuccessHandler(function(r){ libre_('ctl'); invalidar_(); renderControlLote(r); cargarBandejaActual(); }).withFailureHandler(function(e){ libre_('ctl'); invalidar_(); botones_('.btn-ctl', true); errPausa_(e, cmsg); }).bndPausarControl({ motivo:mot, hora:horaAhora() });
   }
   function reanudarControl(){
+    if (frenar_(pmsg_)) return;
     if (ocupado_('ctl')) return;
     botones_('.btn-ctl', false);
     cmsg('Guardando…', true);
@@ -937,20 +1055,26 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       cmsg('Rechazadas + pérdidas + re-blastinar (' + (rech + perd + rb) + ') supera las ' + total + ' piezas del lote.', false); return;
     }
     var lote = CTRL_ACTUAL ? CTRL_ACTUAL.lote : '';
-    var resumen = '¿Finalizar el control' + (lote ? ' del lote ' + lote : '') + '?\n\n' +
-      'Resultado: ' + res + '\nRechazadas: ' + rech + '\nPérdidas: ' + perd +
-      (res === 'Re-blastinar' ? '\nRe-blastinar: ' + rb : '') +
-      (!isNaN(total) && total > 0 ? '\nSiguen como OK: ' + Math.max(0, total - rech - perd - rb) : '') +
-      '\n\nUna vez cerrado no se puede deshacer.';
-    if (!confirm(resumen)) return;
+    var siguen = (!isNaN(total) && total > 0) ? total - rech - perd - rb : null;
     var p={ resultado:res, rechazadas:rech, perdidas:perd, cantidadReblast: rb,
       responsable:document.getElementById('clResp')?document.getElementById('clResp').value:'',
-      observaciones:document.getElementById('clObs')?document.getElementById('clObs').value:'',
-      hora: horaAhora() };
-    if (ocupado_('ctl')) return;
-    botones_('.btn-ctl', false);
-    cmsg('Guardando…', true);
-    google.script.run.withSuccessHandler(function(r){ libre_('ctl'); invalidar_(); cmsg((r && r.msg) || 'Control finalizado.', true); cargarBandejaActual(); }).withFailureHandler(function(e){ libre_('ctl'); invalidar_(); botones_('.btn-ctl', true); errPausa_(e, cmsg); }).bndFinalizarControlLote(p);
+      observaciones:document.getElementById('clObs')?document.getElementById('clObs').value:'' };
+    var partes = [];
+    if (siguen !== null) partes.push('<b>'+siguen+'</b> siguen como OK');
+    if (rb) partes.push('<b>'+rb+'</b> a re-blastinar');
+    if (rech) partes.push('<b>'+rech+'</b> rechazadas');
+    if (perd) partes.push('<b>'+perd+'</b> pérdidas');
+    preguntar_('¿Finalizar el control'+(lote ? ' del '+lote : '')+'?', partes.join('<br>')+'<br>Responsable: '+esc_(p.responsable)+'<br><span style="font-size:13px;color:#64748b;">Una vez cerrado no se puede deshacer.</span>', 'Sí, finalizar', function(){
+      if (ocupado_('ctl')) return;
+      p.hora = horaAhora();
+      botones_('.btn-ctl', false);
+      cmsg('Guardando…', true);
+      google.script.run.withSuccessHandler(function(){
+        libre_('ctl'); invalidar_();
+        AVISO_FIN = 'Control del '+esc_(lote)+' finalizado: '+partes.join(', ')+'.'+(rb ? ' Las '+rb+' a re-blastinar vuelven a la lista.' : '');
+        cargarBandejaActual(); window.scrollTo(0, 0);
+      }).withFailureHandler(function(e){ libre_('ctl'); invalidar_(); botones_('.btn-ctl', true); errPausa_(e, cmsg); }).bndFinalizarControlLote(p);
+    });
   }
 
 
@@ -1000,6 +1124,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     google.script.run.withSuccessHandler(function(r){ libre_('band'); invalidar_(); cargarBandejaActual(); }).withFailureHandler(function(e){ libre_('band'); invalidar_(); botones_('.btn-band', true); errPausa_(e, imsg); }).bndPausar({ fila: CUR_FILA, motivo:mot, hora:horaAhora() });
   }
   function reanudar(fila){
+    if (fila && frenar_(pmsg_)) return;
     if (ocupado_('band')) return;
     botones_('.btn-band', false);
     pmsg_('Guardando…', true);
@@ -1012,17 +1137,9 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   }
   function renderPanel(arr){
     var c=document.getElementById('listaInd'); if(!c) return;
-    if(!arr || !arr.length){ c.innerHTML='<p class="hint">No hay lotes en blasting.</p>'; return; }
-    var filas=arr.map(function(L){
-      var pedido=L.pedido||0, hecho=L.hecho||0, enProc=L.enProceso||0;
-      var estado, color, completo='';
-      if(pedido>0 && hecho>=pedido && enProc===0){ estado='✅ 100% blastinado — pasa a Control'; color='#0369a1'; completo=' data-completo="'+esc_(claveLote_(L))+'"'; }
-      else if(enProc>0){ estado='⏳ '+enProc+' en proceso'; color='#1d4ed8'; }
-      else { estado='En blasting'; color='#64748b'; }
-      return '<tr><td>'+esc_(L.lote||'')+'</td><td>'+esc_(L.producto||'')+'</td><td>'+esc_(L.medida||'')+'</td><td style="text-align:right;font-weight:700;white-space:nowrap;">'+hecho+' / '+pedido+'</td><td'+completo+' style="color:'+color+';font-weight:600;">'+estado+'</td></tr>';
-    }).join('');
-    c.innerHTML='<div class="tabla-scroll"><table><thead><tr><th>Lote</th><th>Producto</th><th>Medida</th><th>Blastinado</th><th>Estado del lote</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
-    marcarEnControl_();
+    arr = arr || [];
+    PANEL = arr;
+    renderLista_();
   }
 
 
