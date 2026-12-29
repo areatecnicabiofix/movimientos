@@ -274,13 +274,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
         <button type="button" class="enviar" id="btnEnviarRegistro" onclick="finalizarRegistro()">Generar Registro Histórico</button>
         <div class="mensaje" id="mensajeHistorico"></div>
-        <!-- 29/12/2026: rótulo de contramuestra (F-CAL-002-1), se imprime solo al terminar el Registro Histórico -->
+        <!-- 29/12/2026: rótulo de contramuestra (F-CAL-002-1), queda en la carpeta del lote, en un PDF aparte (no se imprime solo) -->
         <fieldset style="margin-top:26px;">
           <legend>Rótulo de contramuestra</legend>
-          <p style="font-size:15px; color:#555; margin-top:0;">Se genera y se manda a imprimir solo cuando termina el Registro Histórico. Acá podés volver a imprimir uno.</p>
+          <p style="font-size:15px; color:#555; margin-top:0;">Se genera solo cuando termina el Registro Histórico y queda en la carpeta del lote, en un PDF aparte. Acá podés abrirlo.</p>
           <div style="display:flex; gap:12px; flex-wrap:wrap;">
             <select id="rotuloLista" style="flex:1; min-width:220px; margin-top:0;" onfocus="cargarRotulos_()"><option value="">Elegí un lote...</option></select>
-            <button type="button" id="btnRotulo" onclick="reimprimirRotulo()" style="padding:14px 26px; font-size:17px; font-weight:bold; border:1px solid #1a73e8; background:#fff; color:#1a73e8; border-radius:6px; cursor:pointer;">Imprimir</button>
+            <button type="button" id="btnRotulo" onclick="abrirRotulo()" style="padding:14px 26px; font-size:17px; font-weight:bold; border:1px solid #1a73e8; background:#fff; color:#1a73e8; border-radius:6px; cursor:pointer;">Abrir</button>
           </div>
           <div class="mensaje" id="mensajeRotulo"></div>
         </fieldset>
@@ -658,7 +658,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         });
       }
 
-      /* ===== Rótulo de contramuestra: imprimir ===== */
+      /* ===== Rótulo de contramuestra ===== */
       var ROTULOS_CARGADOS = false;
       function msgRotulo_(t, ok) {
         var m = document.getElementById('mensajeRotulo');
@@ -668,7 +668,11 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         ROTULOS_CARGADOS = false;
         if (!rot) return;   // versión anterior del Apps Script
         if (rot.error) { msgRotulo_('El Registro Histórico quedó bien, pero no se pudo hacer el rótulo de contramuestra: ' + rot.error, false); return; }
-        imprimirRotulo_(rot.id, rot.faltan && rot.faltan.length ? 'Atención: el rótulo salió sin ' + rot.faltan.join(', ') + '.' : '');
+        var falta = rot.faltan && rot.faltan.length ? ' Atención: salió sin ' + rot.faltan.join(', ') + '.' : '';
+        msgRotulo_('Rótulo de contramuestra guardado en la carpeta del lote: ' + rot.nombre + '.' + falta + ' ', !falta);
+        var a = document.createElement('a');
+        a.href = urlRotulo_(rot.id); a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Abrir';
+        document.getElementById('mensajeRotulo').appendChild(a);
       }
       function cargarRotulos_() {
         if (ROTULOS_CARGADOS) return;
@@ -684,35 +688,12 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
           .withFailureHandler(function (err) { ROTULOS_CARGADOS = false; msgRotulo_('No se pudo leer la lista: ' + err.message, false); })
           .obtenerRotulosContramuestra();
       }
-      function reimprimirRotulo() {
+      function urlRotulo_(id) { return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view'; }
+      function abrirRotulo() {
         var id = document.getElementById('rotuloLista').value;
         if (!id) { msgRotulo_('Elegí un lote.', false); return; }
-        imprimirRotulo_(id, '');
-      }
-      function imprimirRotulo_(id, aviso) {
-        var btn = document.getElementById('btnRotulo');
-        btn.disabled = true;
-        msgRotulo_('Preparando el rótulo...', true);
-        google.script.run
-          .withSuccessHandler(function (r) {
-            btn.disabled = false;
-            var bin = atob(r.base64), b = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-            var url = URL.createObjectURL(new Blob([b], { type: 'application/pdf' }));
-            var viejo = document.getElementById('marcoRotulo'); if (viejo) viejo.remove();
-            var f = document.createElement('iframe');
-            f.id = 'marcoRotulo'; f.style.cssText = 'position:fixed; right:0; bottom:0; width:1px; height:1px; border:0; opacity:0.01;';
-            f.onload = function () {
-              setTimeout(function () {
-                try { f.contentWindow.focus(); f.contentWindow.print(); }
-                catch (e) { window.open(url, '_blank'); }
-              }, 800);
-            };
-            f.src = url; document.body.appendChild(f);
-            msgRotulo_((aviso ? aviso + ' ' : '') + r.nombre.replace(/\.pdf$/, '') + ' enviado a imprimir. También quedó en la carpeta del lote.', !aviso);
-          })
-          .withFailureHandler(function (err) { btn.disabled = false; msgRotulo_('No se pudo traer el rótulo para imprimir: ' + err.message, false); })
-          .obtenerRotuloContramuestra(id);
+        msgRotulo_('', true);
+        window.open(urlRotulo_(id), '_blank', 'noopener');
       }
 
       function esperarRegistroHistorico_(id, msg, btn) {
