@@ -327,7 +327,10 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   function mecLimpiarDraft_(f){
     try { localStorage.removeItem(mecDraftKey_(f)); } catch(e){}
   }
+  // Tapones: la máquina cuenta mal, así que el contador no se compara con lo producido (se acepta el que se escriba)
+  function mecEsTapon_(f){ var e = document.getElementById('tapon_'+f); return !!e && e.value === '1'; }
   function mecRecalcContador_(f){
+    if (mecEsTapon_(f)) return null;
     var elCf = document.getElementById('cf_'+f), elHint = document.getElementById('ccHint_'+f);
     var elCi = document.getElementById('ci_val_'+f), elPa = document.getElementById('pa_val_'+f);
     var elDa = document.getElementById('da_val_'+f), elSa = document.getElementById('sa_val_'+f);
@@ -540,6 +543,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
               '<input type="hidden" id="da_val_'+f+'" value="'+(Number(p.descartesAcumulado)||0)+'"><input type="hidden" id="sa_val_'+f+'" value="'+(Number(p.setupAcumulado)||0)+'">' +
               '<input type="hidden" id="ea_val_'+f+'" value="'+(Number(p.excedenteAcumulado)||0)+'"><input type="hidden" id="pp_val_'+f+'" value="'+(Number(p.piezasPrueba)||0)+'">' +
               '<input type="hidden" id="lote_'+f+'" value="'+esc_(p.lote)+'">' +
+              '<input type="hidden" id="tapon_'+f+'" value="'+(/^tap[oó]n/i.test(String(p.producto||'').trim()) ? '1' : '')+'">' +
             '</div>' +
 
             '<div style="display: flex; gap: 10px; width: 100%; margin-top: 5px;">' +
@@ -672,11 +676,11 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       alert("Hay rechazadas y/o perdidas cargadas: hay que anotar el motivo en Observaciones.");
       return;
     }
-    if (!contador || isNaN(entero_(contador)) || Number(contador) <= 0) {
+    if (!contador || isNaN(entero_(contador)) || (Number(contador) <= 0 && !mecEsTapon_(fila))) {
       alert("Falta el Cierre contador de Máquina (leelo de la máquina y escribilo, número entero)."); return;
     }
     var elCi = document.getElementById('ci_val_' + fila);
-    if (elCi && Number(contador) < (Number(elCi.value) || 0)) {
+    if (!mecEsTapon_(fila) && elCi && Number(contador) < (Number(elCi.value) || 0)) {
       alert("El contador de cierre (" + contador + ") es menor que el contador inicial del lote (" + elCi.value + "). Revisalo."); return;
     }
     var avisos = [];
