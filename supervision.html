@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Supervisión — Bio-Fix</title>
-<!-- Para "tecnica" y, desde el 29/12/2026, "jorge" (los permisos de los datos están en Supabase): auditoría, historia de lote y control estadístico de cotas -->
+<!-- Para "tecnica" y, desde el 29/12/2026, "jorge" (los permisos de los datos están en Supabase): auditoría, historia de lote y seguimiento (la pestaña Cotas se sacó el 29/12/2026) -->
 <script>window.BIOFIX_PANTALLA = 'supervision'; window.BIOFIX_PERMITIDOS = ['jorge'];</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R" crossorigin="anonymous"></script>
 <script src="config.js"></script>
@@ -86,7 +86,6 @@
     <div class="tab" id="tb_rp" onclick="ver('rp')">Rechazos</div>
     <div class="tab" id="tb_ws" onclick="ver('ws')">Workshop</div>
     <div class="tab" id="tb_qp" onclick="ver('qp')">Qué producir</div>
-    <div class="tab" id="tb_cotas" onclick="ver('cotas')">Cotas (estadística)</div>
     <div class="tab" id="tb_per" onclick="ver('per')">Personal</div>
   </div>
 
@@ -252,20 +251,6 @@
     <div class="card"><div class="tabla-wrap" id="qpLista"><p class="mut">Cargando…</p></div></div>
   </div>
 
-  <!-- ================= COTAS ================= -->
-  <div id="p_cotas" class="hide">
-    <div class="fila">
-      <select id="cOrigen" onchange="renderCotas()"><option value="">Máquina y Control</option><option>Máquina</option><option>Control de Calidad</option></select>
-      <select id="cProd" onchange="renderCotas()"><option value="">Todos los productos</option></select>
-      <input id="cMedida" placeholder="Medida…" oninput="renderCotas()">
-      <label class="mut"><input type="checkbox" id="cMin" checked onchange="renderCotas()"> Solo con 10+ valores numéricos</label>
-    </div>
-    <div class="card" id="cDeriva"><h2>Cotas que se están corriendo</h2><p class="mut">Cargando…</p></div>
-    <p class="mut">Tocá una fila para ver el gráfico de control.</p>
-    <div class="card" id="cGrafico" style="display:none"></div>
-    <div class="card"><div class="tabla-wrap" id="cLista"><p class="mut">Cargando…</p></div></div>
-  </div>
-
   <!-- ================= PERSONAL (horarios del sistema de personal) ================= -->
   <div id="p_per" class="hide">
     <div class="fila">
@@ -284,7 +269,7 @@
 
 <script>
 var QP = null, MECOP = {};
-var AUD = [], COTAS = [], ACT = 'ale', WIP = null, WETAPA = '', ALE = [], LT = null, REND = null, PROD = null, AUD_OK = false, DERIVA = [];
+var AUD = [], ACT = 'ale', WIP = null, WETAPA = '', ALE = [], LT = null, REND = null, PROD = null, AUD_OK = false;
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function fecha(f){ if(!f) return ''; var sd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f)); if (sd) return sd[3]+'/'+sd[2]+'/'+sd[1].slice(2); var d = new Date(f); return isNaN(d) ? esc(f) : d.toLocaleString('es-AR', {day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit'}); }
@@ -403,8 +388,7 @@ function perCsv(){
 
 function ver(t){
   ACT = t;
-  ['ale','aud','wip','lote','lt','lm','rend','prod','rp','ws','qp','cotas','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
-  if (t === 'cotas' && !COTAS.length) cargarCotas();
+  ['ale','aud','wip','lote','lt','lm','rend','prod','rp','ws','qp','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
   if (t === 'wip' && !WIP) cargarWip();
   if (t === 'aud' && !AUD_OK) cargarAud();
   if (t === 'lt' && !LT) cargarLt();
@@ -468,7 +452,6 @@ function cambiarFam(f){
   if (RP) renderRp();
   if (WS) renderWs();
   if (QP) renderQp();
-  if (COTAS.length) renderCotas();
 }
 
 /* ---------------- Auditoría ---------------- */
@@ -576,7 +559,6 @@ function cargarAle(){
 function irAlerta(i){
   var a = window._AL[i]; if (!a) return;
   if (String(a.ir).indexOf('wip:') === 0){ WETAPA = a.ir.slice(4); ver('wip'); if (WIP) renderWip(); return; }
-  if (a.ir === 'cotas'){ ver('cotas'); return; }
   if (a.lote) irLote(a.lote);
 }
 function renderAle(){
@@ -1067,77 +1049,6 @@ function cargarLote(){
     html += '<p class="mut">Generado el '+new Date().toLocaleString('es-AR')+' desde el registro de movimientos de Bio-Fix.</p>';
     $('loteRes').innerHTML = html;
   }).catch(function(e){ $('loteRes').innerHTML = '<p style="color:#b91c1c">'+esc(e.message)+'</p>'; });
-}
-
-/* ---------------- Cotas ---------------- */
-function cargarCotas(){
-  rpc('cotas_deriva').then(function(d){
-    DERIVA = d || [];
-    $('cDeriva').innerHTML = '<h2>Cotas que se están corriendo</h2>' + (DERIVA.length
-      ? '<table><thead><tr><th>Origen</th><th>Producto</th><th>Medida</th><th>Cota</th><th>Último lote</th><th>Por qué</th></tr></thead><tbody>' +
-        DERIVA.map(function(c, i){ return '<tr class="click" onclick="graficoDeriva('+i+')"><td>'+esc(c.origen)+'</td><td>'+esc(c.producto)+'</td><td>'+esc(c.medida)+'</td><td><b>'+esc(c.letra)+'</b></td><td>'+esc(c.ultimo_lote)+'</td><td>'+esc(c.motivo)+'</td></tr>'; }).join('') + '</tbody></table>'
-      : '<p class="mut">Ninguna por ahora. Se revisa en cada cota con 15 mediciones o más: 2 de las últimas 3 a más de 2 desvíos de la media, las últimas 8 (de 3 lotes o más) del mismo lado de la media, o las últimas 6 subiendo o bajando sin parar.</p>');
-  }).catch(function(e){ $('cDeriva').innerHTML = '<p style="color:#b91c1c">'+esc(e.message)+'</p>'; });
-  rpc('cotas_estadistica').then(function(d){
-    COTAS = d || [];
-    var prods = {}; COTAS.forEach(function(c){ if (c.producto) prods[c.producto] = 1; });
-    opcProd('cProd', Object.keys(prods), 'Todos los productos');
-    renderCotas();
-  }).catch(function(e){ $('cLista').innerHTML = '<p style="color:#b91c1c">'+esc(e.message)+'</p>'; });
-}
-function renderCotas(){
-  var o = $('cOrigen').value, p = $('cProd').value, m = $('cMedida').value.toLowerCase().trim(), min = $('cMin').checked;
-  var lista = COTAS.filter(function(c){
-    return famOk(c.producto) && (!o || c.origen === o) && (!p || c.producto === p) && (!m || String(c.medida||'').toLowerCase().indexOf(m) >= 0) && (!min || c.numericas >= 10);
-  });
-  if (!lista.length){ $('cLista').innerHTML = '<p class="mut">Sin cotas para ese filtro.</p>'; return; }
-  window._CL = lista;
-  $('cLista').innerHTML = '<table><thead><tr><th>Origen</th><th>Producto</th><th>Medida</th><th>Cota</th><th>Valores</th><th>Media</th><th>Desvío</th><th>Mín</th><th>Máx</th><th>LCI</th><th>LCS</th></tr></thead><tbody>' +
-    lista.map(function(c, i){
-      return '<tr class="click" onclick="grafico('+i+')"><td>'+esc(c.origen)+'</td><td>'+esc(c.producto)+'</td><td>'+esc(c.medida)+'</td><td><b>'+esc(c.letra)+'</b></td>' +
-        '<td class="r">'+c.numericas+'</td><td class="r">'+num(c.media,4)+'</td><td class="r">'+num(c.desvio,4)+'</td><td class="r">'+num(c.minimo)+'</td><td class="r">'+num(c.maximo)+'</td>' +
-        '<td class="r">'+num(c.lci,4)+'</td><td class="r">'+num(c.lcs,4)+'</td></tr>';
-    }).join('') + '</tbody></table>';
-}
-function graficoDeriva(i){
-  var d = DERIVA[i];
-  var c = COTAS.filter(function(x){ return x.origen === d.origen && x.producto === d.producto && x.medida === d.medida && x.letra === d.letra; })[0];
-  window._CL = [c || { origen: d.origen, producto: d.producto, medida: d.medida, letra: d.letra, media: d.media }];
-  grafico(0);
-}
-function grafico(i){
-  var c = window._CL[i], box = $('cGrafico');
-  box.style.display = ''; box.innerHTML = '<p class="mut">Cargando serie…</p>';
-  box.scrollIntoView({behavior:'smooth', block:'start'});
-  rpc('cotas_serie', { p_origen: c.origen, p_producto: c.producto, p_medida: c.medida, p_letra: c.letra }).then(function(s){
-    if (!s.length){ box.innerHTML = '<p class="mut">Sin valores numéricos.</p>'; return; }
-    var W = Math.max(640, box.clientWidth - 32), H = 260, pl = 50, pr = 70, pt = 14, pb = 26;
-    var vals = s.map(function(x){ return Number(x.valor); });
-    var refs = [c.lci, c.lcs].filter(function(v){ return v != null; }).map(Number);
-    var lo = Math.min.apply(null, vals.concat(refs)), hi = Math.max.apply(null, vals.concat(refs));
-    var pad = (hi - lo) * 0.08 || 0.01; lo -= pad; hi += pad;
-    var X = function(k){ return pl + (s.length === 1 ? 0 : k * (W - pl - pr) / (s.length - 1)); };
-    var Y = function(v){ return pt + (hi - v) * (H - pt - pb) / (hi - lo); };
-    var linea = function(v, color, dash, txt){ if (v == null) return ''; var y = Y(Number(v));
-      return '<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y+'" y2="'+y+'" stroke="'+color+'" stroke-width="1.2" '+(dash?'stroke-dasharray="5 4"':'')+'/><text x="'+(W-pr+4)+'" y="'+(y+3)+'">'+txt+' '+num(v,3)+'</text>'; };
-    var fuera = function(v){ return v < c.lci || v > c.lcs; };
-    var pts = s.map(function(x, k){ return X(k)+','+Y(Number(x.valor)); }).join(' ');
-    var dots = s.map(function(x, k){ var v = Number(x.valor), f = fuera(v);
-      return '<circle cx="'+X(k)+'" cy="'+Y(v)+'" r="'+(f?3.5:2.2)+'" fill="'+(f?'#dc2626':'#0284c7')+'"><title>'+esc(x.lote)+' · '+num(v,4)+' · '+fecha(x.fecha)+'</title></circle>'; }).join('');
-    // promedio de cada lote (línea naranja): muestra si la máquina se va corriendo de lote a lote
-    var grp = [], ult = null;
-    s.forEach(function(x, k){ if (!ult || ult.lote !== x.lote){ ult = { lote: x.lote, ks: [], vs: [] }; grp.push(ult); } ult.ks.push(k); ult.vs.push(Number(x.valor)); });
-    var prom = grp.map(function(g){ var m = g.vs.reduce(function(a,b){ return a+b; },0) / g.vs.length, kx = g.ks.reduce(function(a,b){ return a+b; },0) / g.ks.length;
-      return { x: X(kx), y: Y(m), m: m, lote: g.lote }; });
-    var promSvg = prom.length > 1 ? '<polyline points="'+prom.map(function(q){ return q.x+','+q.y; }).join(' ')+'" fill="none" stroke="#ea580c" stroke-width="2"/>' +
-      prom.map(function(q){ return '<rect x="'+(q.x-3)+'" y="'+(q.y-3)+'" width="6" height="6" fill="#ea580c"><title>'+esc(q.lote)+' · promedio '+num(q.m,4)+'</title></rect>'; }).join('') : '';
-    var ticks = [lo, (lo+hi)/2, hi].map(function(v){ return '<text x="4" y="'+(Y(v)+3)+'">'+num(v,3)+'</text>'; }).join('');
-    box.innerHTML = '<h2>'+esc(c.producto)+' · '+esc(c.medida)+' · cota '+esc(c.letra)+' <span class="mut">('+esc(c.origen)+', '+s.length+' valores)</span></h2>' +
-      '<svg width="100%" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" style="max-height:300px">' + ticks +
-      linea(c.media, '#0f172a', false, 'Media') + linea(c.lci, '#f59e0b', true, 'LCI') + linea(c.lcs, '#f59e0b', true, 'LCS') +
-      '<polyline points="'+pts+'" fill="none" stroke="#93c5fd" stroke-width="1"/>' + dots + promSvg + '</svg>' +
-      '<p class="mut">Puntos rojos: fuera de los límites de control (media ± 3 desvíos): posible error de carga o proceso corrido. Línea naranja: promedio de cada lote. Pasá el dedo o el mouse sobre un punto para ver lote y fecha.</p>';
-  }).catch(function(e){ box.innerHTML = '<p style="color:#b91c1c">'+esc(e.message)+'</p>'; });
 }
 
 cargarFam().then(cargarAle);
