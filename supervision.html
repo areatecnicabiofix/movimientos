@@ -1115,6 +1115,7 @@ function ppArmar(g, pz, r, ind, abr, lf, mec){
   var o = [], lote = function(l){ return String(l || '').replace(/^Lote\s+/i, ''); };
   (g.mov || []).forEach(function(q){
     if (q.subetapa === 'Control de Calidad' || q.subetapa === 'Ingreso a Sala Blanca') return;
+    if (/^\s*(supervisi[oó]n|ajuste|correcci[oó]n)\s*$/i.test(q.responsable || '')) return; // ajuste de stock, no es trabajo de una persona
     o.push({ d: q.dia, p: ppNom(q.responsable), t: q.subetapa, l: lote(q.lote), pr: q.producto, m: q.medida, n: Number(q.buenas) || 0, r: Number(q.rechazo) || 0, min: 0, pt: 0 });
   });
   (g.qc || []).forEach(function(q){
@@ -1187,7 +1188,7 @@ function ppTabla(c, f){
     f.map(function(r){ return '<tr' + (r.lote ? ' class="click" onclick="irLote(\'' + esc(r.lote).replace(/'/g, '') + '\')"' : '') + '>' + r.map(function(x, i){ return '<td' + (c[i][1] ? ' class="r"' : '') + '>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
 }
 var PP_COL = [['Días con carga', 1], ['Lotes', 1], ['Piezas', 1], ['Rechazadas que cargó', 1], ['Minutos por pieza', 1]];
-var PP_NOTA = 'En Mecanizado son los minutos por pieza anotados al abrir el lote: cambian con la medida, sobre todo con el largo. Los minutos salen solo de los registros con tiempo cargado; “–” quiere decir que en esa tarea no hay tiempo para calcular. En Control son solo de implantes y no se cuentan los tiempos de más de 12 minutos por pieza, que suelen ser una pausa sin cerrar. En Blasting suman armado, blastinado y control. En Abrillantado son los minutos de máquina de cada lote, y dos lotes pueden ir juntos. En Lavado Final es la suma de los pasos de la tanda, y es la misma para todos los lotes que entraron juntos. En Control de piezas de máquina son solo de las piezas de prueba: la planilla de producción queda abierta varios días mientras sale el lote, y ese tiempo no es de medición.';
+var PP_NOTA = 'No se cuentan los ajustes de stock. En Mecanizado son los minutos por pieza anotados al abrir el lote: cambian con la medida, sobre todo con el largo. Los minutos salen solo de los registros con tiempo cargado; “–” quiere decir que en esa tarea no hay tiempo para calcular. En Control son solo de implantes y no se cuentan los tiempos de más de 12 minutos por pieza, que suelen ser una pausa sin cerrar. En Blasting suman armado, blastinado y control. En Abrillantado son los minutos de máquina de cada lote, y dos lotes pueden ir juntos. En Lavado Final es la suma de los pasos de la tanda, y es la misma para todos los lotes que entraron juntos. En Control de piezas de máquina son solo de las piezas de prueba: la planilla de producción queda abierta varios días mientras sale el lote, y ese tiempo no es de medición.';
 function ppLinea(t, a){ var v = a.filter(function(r){ return !r.x; }); return [ppUni(v, 'd').length, ppUni(v, 'l').length, ppPz(t, v), t === PP_PM ? '–' : num(ppSum(v, 'r'), 0), ppMin(t, a)]; }
 function ppKpis(a){ return '<div class="kpis">' + a.map(function(x){ return '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div></div>'; }).join('') + '</div>'; }
 function ppRender(){
