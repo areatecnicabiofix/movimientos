@@ -1148,7 +1148,7 @@ function ppArmar(g, pz, r, ind, abr, lf, mec){
   return o;
 }
 // Blasting: armado + blastinado de cada bandeja y control de la tanda (mismos tiempos que Productividad). Cada tiempo va al cierre
-// de ese lote del mismo día o del siguiente (hasta 4 días). El armado y blastinado que repite el renglón de control no se suma.
+// de ese lote del mismo día o del siguiente (hasta 10 días). El armado y blastinado que repite el renglón de control no se suma.
 function ppMinBlasting(o, ind){
   var h = (ind || {}).h || [], ix = function(n){ return h.indexOf(n); }, filas = o.filter(function(r){ return r.t === 'Blasting'; }).sort(function(a, b){ return a.d < b.d ? -1 : 1; });
   var cT = ix('tipo'), cF = ix('fecha'), cL = ix('lote'), cO = ix('operario'), cRC = ix('resp control'), cE = ix('estado'), cA = ix('tiempo armado (min)'), cB = ix('tiempo blastinado (min)'), cC = ix('tiempo control (min)');
@@ -1158,7 +1158,7 @@ function ppMinBlasting(o, ind){
     var d = m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2), ctl = String(v[cT] || '').toLowerCase() === 'control', est = String(v[cE] || '').toLowerCase();
     if (ctl ? est.indexOf('registrado') < 0 : ['finalizada', 'enviada'].indexOf(est) < 0) return;
     var min = ctl ? (aMin(v[cC]) || 0) : (aMin(v[cA]) || 0) + (aMin(v[cB]) || 0); if (!(min > 0)) return;
-    var quien = ppNom(ctl ? v[cRC] : v[cO]), lote = String(v[cL] || '').replace(/^Lote\s+/i, ''), tope = ppMas(d, 4);
+    var quien = ppNom(ctl ? v[cRC] : v[cO]), lote = String(v[cL] || '').replace(/^Lote\s+/i, ''), tope = ppMas(d, 10); // con feriados en el medio puede pasar más de 4 días
     var fila = filas.filter(function(r){ return r.l === lote && r.p === quien && r.d >= d && r.d <= tope; })[0];
     if (fila) fila.min += min;
   });
