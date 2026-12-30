@@ -1169,6 +1169,7 @@ function ppElegir(x){ if (PP_V === 'p') PP_P = x; else PP_A = x; ppRender(); }
 function ppUni(a, k){ var o = {}; a.forEach(function(r){ if (r[k]) o[r[k]] = 1; }); return Object.keys(o); }
 function ppSum(a, k){ return a.reduce(function(s, r){ return s + (r[k] || 0); }, 0); }
 function ppF(d){ return d.slice(8) + '/' + d.slice(5, 7); }
+function ppT(x){ return x < 0.995 ? num(x * 60, 0) + ' seg' : num(x, 1); }
 function ppMpp(a){ var q = ppSum(a, 'pt'); return q ? ppSum(a, 'min') / q : null; }
 function ppMin(t, a){
   if (t === PP_PM){ var q = ppMpp(a); return q == null ? '–' : num(q, 1) + ' (pieza de prueba)'; }
@@ -1180,7 +1181,7 @@ function ppMin(t, a){
     var v = a.map(function(r){ return r.min / r.pt; }), mn = Math.min.apply(null, v), mx = Math.max.apply(null, v);
     return num(ppMpp(a), 1) + (mx - mn > 0.05 ? ' (de ' + num(mn, 1) + ' a ' + num(mx, 1) + ')' : '');
   }
-  var x = ppMpp(a); return x == null ? '–' : num(x, 1);
+  var x = ppMpp(a); return x == null ? '–' : ppT(x);
 }
 function ppPz(t, a){ return num(ppSum(a, 'n'), 0) + (t === PP_PM ? ' cotas' : ''); }
 function ppTabla(c, f){
@@ -1188,7 +1189,7 @@ function ppTabla(c, f){
     f.map(function(r){ return '<tr' + (r.lote ? ' class="click" onclick="irLote(\'' + esc(r.lote).replace(/'/g, '') + '\')"' : '') + '>' + r.map(function(x, i){ return '<td' + (c[i][1] ? ' class="r"' : '') + '>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
 }
 var PP_COL = [['Días con carga', 1], ['Lotes', 1], ['Piezas', 1], ['Rechazadas que cargó', 1], ['Minutos por pieza', 1]];
-var PP_NOTA = 'No se cuentan los ajustes de stock. En Mecanizado son los minutos por pieza anotados al abrir el lote: cambian con la medida, sobre todo con el largo. Los minutos salen solo de los registros con tiempo cargado; “–” quiere decir que en esa tarea no hay tiempo para calcular. En Control son solo de implantes y no se cuentan los tiempos de más de 12 minutos por pieza, que suelen ser una pausa sin cerrar. En Blasting suman armado, blastinado y control. En Abrillantado son los minutos de máquina de cada lote, y dos lotes pueden ir juntos. En Lavado Final es la suma de los pasos de la tanda, y es la misma para todos los lotes que entraron juntos. En Control de piezas de máquina son solo de las piezas de prueba: la planilla de producción queda abierta varios días mientras sale el lote, y ese tiempo no es de medición.';
+var PP_NOTA = 'Si da menos de un minuto por pieza se muestra en segundos (seg). No se cuentan los ajustes de stock. En Mecanizado son los minutos por pieza anotados al abrir el lote: cambian con la medida, sobre todo con el largo. Los minutos salen solo de los registros con tiempo cargado; “–” quiere decir que en esa tarea no hay tiempo para calcular. En Control son solo de implantes y no se cuentan los tiempos de más de 12 minutos por pieza, que suelen ser una pausa sin cerrar. En Blasting suman armado, blastinado y control. En Abrillantado son los minutos de máquina de cada lote, y dos lotes pueden ir juntos. En Lavado Final es la suma de los pasos de la tanda, y es la misma para todos los lotes que entraron juntos. En Control de piezas de máquina son solo de las piezas de prueba: la planilla de producción queda abierta varios días mientras sale el lote, y ese tiempo no es de medición.';
 function ppLinea(t, a){ var v = a.filter(function(r){ return !r.x; }); return [ppUni(v, 'd').length, ppUni(v, 'l').length, ppPz(t, v), t === PP_PM ? '–' : num(ppSum(v, 'r'), 0), ppMin(t, a)]; }
 function ppKpis(a){ return '<div class="kpis">' + a.map(function(x){ return '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div></div>'; }).join('') + '</div>'; }
 function ppRender(){
@@ -1218,7 +1219,7 @@ function ppPersona(T){
     '<p class="mut">No es asistencia: un día en gris solo quiere decir que ese día no cerró nada a su nombre. Los fines de semana también aparecen en gris.</p></div>';
   var cq = T.filter(function(r){ return r.t === 'Control de Calidad' && r.pt > 0; }), mi = cq.filter(function(r){ return r.p === PP_P; });
   var pr = ppUni(mi, 'pr').map(function(p){ return [p, mi.filter(function(r){ return r.pr === p; }), cq.filter(function(r){ return r.pr === p && r.p !== PP_P; })]; }).filter(function(x){ return x[2].length; }).sort(function(a, b){ return b[1].length - a[1].length; });
-  if (pr.length) h += '<div class="card"><h2>Control: minutos por pieza en el mismo producto</h2>' + ppTabla([['Producto'], [esc(PP_P), 1], ['El resto del equipo', 1], ['Controles comparados', 1]], pr.map(function(x){ return [esc(x[0]), '<b>' + num(ppMpp(x[1]), 1) + '</b>', num(ppMpp(x[2]), 1), x[1].length + ' y ' + x[2].length]; })) +
+  if (pr.length) h += '<div class="card"><h2>Control: minutos por pieza en el mismo producto</h2>' + ppTabla([['Producto'], [esc(PP_P), 1], ['El resto del equipo', 1], ['Controles comparados', 1]], pr.map(function(x){ return [esc(x[0]), '<b>' + ppT(ppMpp(x[1])) + '</b>', ppT(ppMpp(x[2])), x[1].length + ' y ' + x[2].length]; })) +
     '<p class="mut">Es una orientación, no una nota: influyen la medida, cuántas muestras se miden y si el lote viene con problemas. Con menos de 5 controles de cada lado no alcanza para sacar conclusiones.</p></div>';
   v = v.filter(function(r){ return r.n || r.r; }).sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : PP_AREAS.indexOf(a.t) - PP_AREAS.indexOf(b.t); });
   h += '<div class="card"><h2>Detalle</h2>' + ppTabla([['Fecha'], ['Tarea'], ['Lote'], ['Producto y medida'], ['Piezas', 1], ['Rech.', 1], ['Minutos', 1]], v.map(function(r){
@@ -1238,7 +1239,7 @@ function ppArea(T, orden){
   v.forEach(function(r){ if (r.n || r.r) ks[kp(r)] = 1; });
   var ps = Object.keys(ks).map(function(p){ return [p, v.filter(function(r){ return kp(r) === p; }), T.filter(function(r){ return kp(r) === p; })]; })
     .sort(function(a, b){ return mz ? a[0].localeCompare(b[0], 'es', { numeric: true }) : ppSum(b[1], 'n') - ppSum(a[1], 'n'); });
-  return h + '<div class="card"><h2>' + (mz ? 'Por producto y medida' : 'Por producto') + '</h2>' + ppTabla([['Producto'], ['Lotes', 1], ['Piezas', 1], ['Rechazadas', 1], ['Minutos por pieza', 1]], ps.map(function(x){ var m = ppMpp(x[2]); return [esc(x[0]), ppUni(x[1], 'l').length, ppPz(PP_A, x[1]), pm ? '–' : num(ppSum(x[1], 'r'), 0), PP_A === 'Abrillantado' || PP_A === 'Lavado Final' || mz ? ppMin(PP_A, x[2]) : m == null ? '–' : num(m, 1)]; })) + '</div>';
+  return h + '<div class="card"><h2>' + (mz ? 'Por producto y medida' : 'Por producto') + '</h2>' + ppTabla([['Producto'], ['Lotes', 1], ['Piezas', 1], ['Rechazadas', 1], ['Minutos por pieza', 1]], ps.map(function(x){ var m = ppMpp(x[2]); return [esc(x[0]), ppUni(x[1], 'l').length, ppPz(PP_A, x[1]), pm ? '–' : num(ppSum(x[1], 'r'), 0), PP_A === 'Abrillantado' || PP_A === 'Lavado Final' || mz ? ppMin(PP_A, x[2]) : m == null ? '–' : ppT(m)]; })) + '</div>';
 }
 
 cargarFam().then(cargarAle);
