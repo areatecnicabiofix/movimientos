@@ -168,11 +168,11 @@
     <div class="fila">
       <select id="ltProd" onchange="renderLt()"><option value="">Todos los productos</option></select>
       <select id="ltDesde" onchange="renderLt()">
-        <option value="30">Lotes salidos de máquina en los últimos 30 días</option>
+        <option value="30">Últimos 30 días</option>
         <option value="90" selected>Últimos 90 días</option><option value="3650">Todos</option>
       </select>
     </div>
-    <p class="mut">Tiempo (días y horas) entre la primera vez que el lote llegó a cada etapa y la primera vez que llegó a la siguiente. En rojo, el tramo que más tarda de cada producto.</p>
+    <p class="mut">Tiempo (días y horas) entre la primera vez que el lote llegó a cada etapa y la primera vez que llegó a la siguiente. En rojo, el tramo que más tarda de cada producto. El período cuenta los pasos que se terminaron en esas fechas, aunque el lote haya salido de máquina antes y aunque las piezas ya se hayan ido.</p>
     <div class="kpis" id="ltKpis"></div>
     <div class="card"><h2>Promedio por producto</h2><div class="tabla-wrap" id="ltProm"></div></div>
     <div class="card"><h2>Lote por lote</h2><div class="tabla-wrap" id="ltLista"></div></div>
@@ -624,7 +624,7 @@ function tramosDe(l){
 }
 function cargarLt(){
   $('ltLista').innerHTML = '<p class="mut">Cargando…</p>';
-  rpc('lead_times').then(function(d){
+  rpc('lead_times_completo').then(function(d){
     LT = d || [];
     var prods = {}; LT.forEach(function(l){ prods[l.producto] = 1; });
     opcProd('ltProd', Object.keys(prods), 'Todos los productos');
@@ -637,18 +637,22 @@ function fmtMin(m){ m = Math.round(m); if (m < 60) return m + ' min'; var h = Ma
 function fmtD(x){ return x == null ? '<span class="mut">—</span>' : dh(x); }
 function renderLt(){
   var p = $('ltProd').value, lim = Date.now() - Number($('ltDesde').value) * 86400000;
-  var lista = (LT || []).filter(function(l){ return famOk(l.producto) && (!p || l.producto === p) && new Date(l.maq).getTime() >= lim; });
-  var term = lista.filter(function(l){ return l.sala; });
+  var enP = function(f){ return !!f && new Date(f).getTime() >= lim; };   // ¿ese paso fue en el período?
+  var lista = (LT || []).filter(function(l){ return famOk(l.producto) && (!p || l.producto === p) && ['maq','ctrl','ctrl_ok','grueso','blast','final','sala','sala_ult'].some(function(k){ return enP(l[k]); }); });
+  var llegaron = lista.filter(function(l){ return enP(l.sala_ult); });
+  var term = lista.filter(function(l){ return l.maq && enP(l.sala); });
   var tots = term.map(function(l){ return diasEntre(l.maq, l.sala); }).filter(function(x){ return x != null; }).sort(function(a,b){ return a-b; });
   var med = tots.length ? tots[Math.floor(tots.length / 2)] : null, prom = tots.length ? tots.reduce(function(s,x){ return s+x; },0)/tots.length : null;
-  $('ltKpis').innerHTML = [['Lotes salidos de máquina', lista.length], ['Ya en Sala Blanca', term.length], ['Promedio máquina → Sala Blanca', dh(prom)], ['Mediana', dh(med)]]
-    .map(function(k){ return '<div class="kpi"><div class="l">'+k[0]+'</div><div class="v">'+k[1]+'</div></div>'; }).join('');
-  // promedio por producto
+  $('ltKpis').innerHTML = [['Salieron de máquina', lista.filter(function(l){ return enP(l.maq); }).length + ' lotes'], ['Llegaron a Sala Blanca', llegaron.length + ' lotes'], ['Promedio máquina → Sala Blanca', dh(prom)], ['Mediana', dh(med)]]
+    .map(function(k){ return '<div class="kpi"><div class="l">'+k[0]+'</div><div class="v">'+k[1]+'</div></div>'; }).join('') +
+    '<p class="mut" style="grid-column:1/-1;margin:0">El promedio y la mediana salen de ' + tots.length + ' lote(s): los que llegaron a Sala Blanca y tienen registrada la salida de máquina. Los de la carga inicial (30/06) y los que ingresaron de afuera no la tienen.</p>';
+  // promedio por producto (solo lotes con salida de máquina; cada tramo entra si terminó en el período)
   var por = {};
   lista.forEach(function(l){
+    if (!l.maq) return;
     var k = l.producto; if (!por[k]) por[k] = { n: 0, t: LT_TRAMOS.map(function(){ return []; }), tot: [] };
-    por[k].n++; tramosDe(l).forEach(function(v, i){ if (v != null) por[k].t[i].push(v); });
-    var tt = diasEntre(l.maq, l.sala); if (tt != null) por[k].tot.push(tt);
+    por[k].n++; tramosDe(l).forEach(function(v, i){ if (v != null && enP(l[LT_TRAMOS[i][2]])) por[k].t[i].push(v); });
+    var tt = diasEntre(l.maq, l.sala); if (tt != null && enP(l.sala)) por[k].tot.push(tt);
   });
   var avg = function(a){ return a.length ? a.reduce(function(s,x){ return s+x; },0)/a.length : null; };
   $('ltProm').innerHTML = '<table><thead><tr><th>Producto</th><th>Lotes</th>' + LT_TRAMOS.map(function(t){ return '<th>'+t[0]+'</th>'; }).join('') + '<th>Total (terminados)</th></tr></thead><tbody>' +
@@ -661,10 +665,10 @@ function renderLt(){
   // lote por lote
   $('ltLista').innerHTML = '<table><thead><tr><th>Lote</th><th>Producto</th><th>Medida</th><th>Salió de máquina</th>' + LT_TRAMOS.map(function(t){ return '<th>'+t[0]+'</th>'; }).join('') + '<th>Total</th></tr></thead><tbody>' +
     lista.slice(0, 300).map(function(l){
-      var tr = tramosDe(l), tot = diasEntre(l.maq, l.sala), enc = tot == null ? diasEntre(l.maq, new Date().toISOString()) : null;
+      var tr = l.maq ? tramosDe(l) : LT_TRAMOS.map(function(){ return null; }), tot = diasEntre(l.maq, l.sala), enc = tot == null && l.maq ? diasEntre(l.maq, new Date().toISOString()) : null;
       return '<tr class="click" onclick="irLote(\''+esc(l.lote)+'\')"><td><b>'+esc(l.lote)+'</b></td><td>'+esc(l.producto)+'</td><td>'+esc(l.medida)+'</td><td>'+fecha(l.maq)+'</td>' +
         tr.map(function(x){ return '<td class="r">'+fmtD(x)+'</td>'; }).join('') +
-        '<td class="r">'+(tot != null ? '<b>'+dh(tot)+'</b>' : '<span class="pill reg">en curso · '+num(enc,0)+' d</span>')+'</td></tr>';
+        '<td class="r">'+(tot != null ? '<b>'+dh(tot)+'</b>' : !l.maq ? '<span class="mut">en Sala Blanca el '+fecha(l.sala)+'</span>' : l.sala ? '<span class="mut">fechas cruzadas</span>' : '<span class="pill reg">en curso · '+num(enc,0)+' d</span>')+'</td></tr>';
     }).join('') + '</tbody></table>';
 }
 
