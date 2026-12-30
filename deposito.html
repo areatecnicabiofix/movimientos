@@ -318,13 +318,15 @@ async function depResumen() {
     traerTodo('v_deposito_items',
       'orden,producto,teton,medida,lote,disponible,blastinado_total,blastinado_enviado',
       function (q) { return q.lte('orden', 8).order('orden').order('primer_ord'); }),
-    traerTodo('asignaciones_espejo', 'producto,teton,medida,lote,sector,cantidad',
+    traerTodo('asignaciones_espejo', 'producto,teton,medida,lote,sector,cantidad,conversion',
       function (q) { return q.order('fila_sheet'); }),
     // NUEVO: para Blasting, qué ya está en "Para Blasting" y qué falta mandar (ver v_blasting_envio)
     traerTodo('v_blasting_envio', 'producto,teton,medida,lote,para_blast,ya_grueso,legado,va,asignado,usado',
       function (q) { return q.order('primer_ord'); }),
     // 22/12/2026: para Lavado Final, lo enviado que Lavados todavía no cargó ya no figura como disponible
-    sb.rpc('deposito_lavado_final')
+    sb.rpc('deposito_lavado_final'),
+    // 30/12/2026: controles abiertos (esas piezas ya salieron de "Para Control": su envío no se resta otra vez)
+    sb.rpc('deposito_controles_abiertos')
   ]);
   if (res[3].error) throw new Error(res[3].error.message);
   var envioLF = {};
@@ -333,9 +335,13 @@ async function depResumen() {
   var envio = {};
   res[2].forEach(function (r) { envio[clave(r.producto, r.teton, r.medida, r.lote)] = r; });
 
+  var abiertos = {};
+  (Array.isArray(res[4].data) ? res[4].data : []).forEach(function (c) { abiertos[clave(c.producto, '', c.medida, c.lote)] = true; });
   var asignadas = {};
   asig.forEach(function (a) {
     var s = norm(a.sector); if (!s) return;
+    var ka = clave(a.conversion || a.producto, '', a.medida, a.lote);
+    if (s === 'control' && abiertos[ka]) { abiertos[ka] = false; return; }   // solo el envío que Control ya abrió
     var set = asignadas[s] || (asignadas[s] = {});
     var k = clave(a.producto, a.teton, a.medida, a.lote);
     set[k] = (set[k] || 0) + (Number(a.cantidad) || 0);
