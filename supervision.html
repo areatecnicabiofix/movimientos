@@ -920,11 +920,11 @@ function renderProd(){
     });
     motivos(r.motivos, 'Control de piezas');
   });
-  $('pPz').innerHTML = '<p class="mut">Cada control se reparte según cuántas mediciones cargó cada uno. "Principal" = controles en los que fue el que más midió. El tiempo del control se reparte en la misma proporción.</p>' +
+  $('pPz').innerHTML = '<p class="mut">Cada control se reparte según cuántas mediciones cargó cada uno. "Principal" = controles en los que fue el que más midió. Los minutos son solo de Prueba: la planilla de Producción queda abierta varios días y su tiempo no es de medición.</p>' +
     tablaSimple(['Tipo', 'Responsable', 'Controles en los que midió', 'Principal en', 'Mediciones', '% de las mediciones', 'Min por medición'],
     Object.keys(pz).sort(function(a, b){ var ta = a.split('|')[0], tb = b.split('|')[0]; return ta === tb ? pz[b].med - pz[a].med : (ta < tb ? -1 : 1); }).map(function(k){
       var o = pz[k], kk = k.split('|');
-      return [esc(kk[0]), esc(kk[1]), o.ctl, o.ppal, num(o.med,0), num(100 * o.med / (totTipo[kk[0]] || 1), 1) + ' %', o.medT ? num(o.min / o.medT, 2) : '—'];
+      return [esc(kk[0]), esc(kk[1]), o.ctl, o.ppal, num(o.med,0), num(100 * o.med / (totTipo[kk[0]] || 1), 1) + ' %', kk[0].toLowerCase() === 'prueba' && o.medT ? num(o.min / o.medT, 2) : '–'];
     })).replace(/<tr><td>([^<]*)<\/td><td class="r">([^<]*)<\/td>/g, '<tr><td>$1</td><td>$2</td>');
   var cc = {};
   (PROD.cc || []).forEach(function(r){
