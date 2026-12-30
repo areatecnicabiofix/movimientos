@@ -61,6 +61,12 @@
   .barra{ height:6px; border-radius:3px; background:#e2e8f0; overflow:hidden; margin-top:6px; display:flex; }
   .barra i{ display:block; height:100%; }
   /* Filtro general de familia (implantes / componentes / instrumental) */
+  .ppdias{ display:grid; gap:3px; align-items:center; font-size:12px; }
+  .ppdias i{ height:16px; border-radius:3px; background:#eef2f6; } .ppdias i.s{ background:var(--az); }
+  .ppdias span{ white-space:nowrap; padding-right:8px; } .ppdias em{ font-style:normal; font-size:10px; color:var(--mut); white-space:nowrap; min-width:0; display:flex; justify-content:center; }
+  .ppdias em:last-child{ justify-content:flex-end; }
+  #ppOut h1{ font-size:18px; margin:4px 0 2px; }
+  @media print{ #ppOut *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; } #ppOut tr{ break-inside:avoid; } #ppOut .card{ break-inside:auto; } }
   .famfila{ background:#fff; border:1px solid var(--bx); border-radius:10px; padding:8px 12px; }
   .famfila b{ font-size:13px; color:#334155; }
   .fambtn{ padding:7px 12px; font-size:13px; font-weight:700; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#475569; cursor:pointer; }
@@ -86,6 +92,7 @@
     <div class="tab" id="tb_rp" onclick="ver('rp')">Rechazos</div>
     <div class="tab" id="tb_ws" onclick="ver('ws')">Workshop</div>
     <div class="tab" id="tb_qp" onclick="ver('qp')">Qué producir</div>
+    <div class="tab" id="tb_pp" onclick="ver('pp')">Por persona</div>
     <div class="tab" id="tb_per" onclick="ver('per')">Personal</div>
   </div>
 
@@ -251,6 +258,22 @@
     <div class="card"><div class="tabla-wrap" id="qpLista"><p class="mut">Cargando…</p></div></div>
   </div>
 
+  <!-- ================= POR PERSONA / POR ÁREA (30/12/2026) ================= -->
+  <div id="p_pp" class="hide">
+    <div class="fila">
+      <button class="fambtn act" id="ppVp" onclick="ppVer('p')">Por persona</button>
+      <button class="fambtn" id="ppVa" onclick="ppVer('a')">Por área</button>
+      <select id="ppCual" onchange="ppElegir(this.value)"></select>
+      <select id="ppPeriodo" onchange="ppCargar()">
+        <option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="90">Últimos 90 días</option>
+        <option value="mes">Este mes</option><option value="ant">Mes pasado</option>
+      </select>
+      <button class="btn gris" onclick="ppCargar()">↻ Actualizar</button>
+      <button class="btn" onclick="window.print()">Imprimir</button>
+    </div>
+    <div id="ppOut"><p class="mut">Cargando…</p></div>
+  </div>
+
   <!-- ================= PERSONAL (horarios del sistema de personal) ================= -->
   <div id="p_per" class="hide">
     <div class="fila">
@@ -388,8 +411,9 @@ function perCsv(){
 
 function ver(t){
   ACT = t;
-  ['ale','aud','wip','lote','lt','lm','rend','prod','rp','ws','qp','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
+  ['ale','aud','wip','lote','lt','lm','rend','prod','rp','ws','qp','pp','per'].forEach(function(x){ $('p_'+x).classList.toggle('hide', x!==t); $('tb_'+x).className = x===t ? 'tab active' : 'tab'; });
   if (t === 'wip' && !WIP) cargarWip();
+  if (t === 'pp' && !PP) ppCargar();
   if (t === 'aud' && !AUD_OK) cargarAud();
   if (t === 'lt' && !LT) cargarLt();
   if (t === 'lm') BFLotes.mostrar($('p_lm'), rpc);
@@ -452,6 +476,7 @@ function cambiarFam(f){
   if (RP) renderRp();
   if (WS) renderWs();
   if (QP) renderQp();
+  if (PP) ppRender();
 }
 
 /* ---------------- Auditoría ---------------- */
@@ -1049,6 +1074,121 @@ function cargarLote(){
     html += '<p class="mut">Generado el '+new Date().toLocaleString('es-AR')+' desde el registro de movimientos de Bio-Fix.</p>';
     $('loteRes').innerHTML = html;
   }).catch(function(e){ $('loteRes').innerHTML = '<p style="color:#b91c1c">'+esc(e.message)+'</p>'; });
+}
+
+/* ---------------- Por persona / por área (30/12/2026) ----------------
+   Mismos datos que Gráficos y Productividad (graficos_datos_rango y productividad_datos). No se suman piezas entre
+   tareas: la misma pieza pasa por varias. "Control de piezas de máquina" se cuenta en cotas medidas. */
+var PP = null, PP_R = null, PP_V = 'p', PP_P = '', PP_A = 'Control de Calidad', PP_N = 0, PP_PM = 'Control de piezas de máquina';
+var PP_AREAS = ['Mecanizado', PP_PM, 'Lavado Primario', 'Abrillantado', 'Vaporeado', 'Lavado Secundario', 'Control de Calidad', 'Lavado Grueso', 'Blasting', 'Lavado Final', 'Envasado'];
+var PP_NOM = { 'miguel': 'Miguel Gómez', 'miguel gomez': 'Miguel Gómez', 'matias': 'Matías', 'lourdes deasis': 'Lourdes', 'lourdes': 'Lourdes' };
+function ppNom(x){
+  var k = String(x || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!k || /sin responsable|^supervision$|^ajuste$|^correccion$|carga inicial|stock inicial/.test(k)) return 'Sin persona';
+  return PP_NOM[k] || String(x).trim();
+}
+function ppHoy(){ return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }); }
+function ppMas(d, k){ var t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + k); return t.toISOString().slice(0, 10); }
+function ppRango(){
+  var v = $('ppPeriodo').value, h = ppHoy();
+  if (v === 'mes') return [h.slice(0, 8) + '01', h];
+  if (v === 'ant') { var u = ppMas(h.slice(0, 8) + '01', -1); return [u.slice(0, 8) + '01', u]; }
+  return [ppMas(h, 1 - Number(v)), h];
+}
+function ppCargar(){
+  var r = ppRango(), n = ++PP_N;
+  $('ppOut').innerHTML = '<p class="mut">Cargando…</p>';
+  Promise.all([rpc('graficos_datos_rango', { p_desde: r[0], p_hasta: r[1] }), rpc('productividad_datos')]).then(function(x){
+    if (n !== PP_N) return;
+    PP = ppArmar(x[0] || {}, (x[1] || {}).pz || [], r); PP_R = r; ppRender();
+  }).catch(function(e){ if (n === PP_N) $('ppOut').innerHTML = '<p style="color:#b91c1c">' + esc(e.message) + '</p>'; });
+}
+// fila: {d:día, p:persona, t:tarea, l:lote, pr:producto, m:medida, n:piezas, r:rechazadas, min, pt:piezas con tiempo, x:solo tiempo, av:aviso}
+function ppArmar(g, pz, r){
+  var o = [], lote = function(l){ return String(l || '').replace(/^Lote\s+/i, ''); };
+  (g.mov || []).forEach(function(q){
+    if (q.subetapa === 'Control de Calidad' || q.subetapa === 'Ingreso a Sala Blanca') return;
+    o.push({ d: q.dia, p: ppNom(q.responsable), t: q.subetapa, l: lote(q.lote), pr: q.producto, m: q.medida, n: Number(q.buenas) || 0, r: Number(q.rechazo) || 0, min: 0, pt: 0 });
+  });
+  (g.qc || []).forEach(function(q){
+    var c = Number(q.cantidad) || 0, m = Number(q.tiempo_min) || 0, ok = m > 0 && c > 0 && m / c <= 12;
+    o.push({ d: q.fecha, p: ppNom(q.responsable), t: 'Control de Calidad', l: lote(q.lote), pr: q.producto, m: q.medida, n: c, r: Number(q.rechazadas) || 0, min: ok ? m : 0, pt: ok ? c : 0, av: m > 0 && !ok ? m : 0 });
+  });
+  (g.blast || []).forEach(function(q){
+    var c = Number(q.cantidad) || 0, m = Number(q.ciclo_neto) || 0;
+    if (q.tipo === 'Bandeja' && c > 0 && m > 0) o.push({ d: q.dia, p: ppNom(q.operario), t: 'Blasting', l: lote(q.lote), pr: q.producto, m: q.medida, n: 0, r: 0, min: m, pt: c, x: 1 });
+  });
+  pz.forEach(function(q){
+    var d = String(q.inicio || '').slice(0, 10); if (d < r[0] || d > r[1]) return;
+    Object.keys(q.resp || {}).forEach(function(k){ o.push({ d: d, p: ppNom(k), t: PP_PM, l: lote(q.lote), pr: q.producto, m: q.medida, n: Number(q.resp[k]) || 0, r: 0, min: 0, pt: 0 }); });
+  });
+  return o;
+}
+function ppVer(v){ PP_V = v; if (PP) ppRender(); }
+function ppElegir(x){ if (PP_V === 'p') PP_P = x; else PP_A = x; ppRender(); }
+function ppUni(a, k){ var o = {}; a.forEach(function(r){ if (r[k]) o[r[k]] = 1; }); return Object.keys(o); }
+function ppSum(a, k){ return a.reduce(function(s, r){ return s + (r[k] || 0); }, 0); }
+function ppF(d){ return d.slice(8) + '/' + d.slice(5, 7); }
+function ppMpp(a){ var q = ppSum(a, 'pt'); return q ? ppSum(a, 'min') / q : null; }
+function ppMin(t, a){
+  if (t === PP_PM) return '–';
+  if (t === 'Control de Calidad') a = a.filter(function(r){ return famDe(r.pr) === 'Implante'; });
+  var x = ppMpp(a); return x == null ? '–' : num(x, 1);
+}
+function ppPz(t, a){ return num(ppSum(a, 'n'), 0) + (t === PP_PM ? ' cotas' : ''); }
+function ppTabla(c, f){
+  return '<div class="tabla-wrap"><table><thead><tr>' + c.map(function(x){ return '<th' + (x[1] ? ' style="text-align:right"' : '') + '>' + x[0] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    f.map(function(r){ return '<tr' + (r.lote ? ' class="click" onclick="irLote(\'' + esc(r.lote).replace(/'/g, '') + '\')"' : '') + '>' + r.map(function(x, i){ return '<td' + (c[i][1] ? ' class="r"' : '') + '>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+}
+var PP_COL = [['Días con carga', 1], ['Lotes', 1], ['Piezas', 1], ['Rechazadas que cargó', 1], ['Minutos por pieza', 1]];
+var PP_NOTA = 'Los minutos salen solo de los registros con tiempo cargado; “–” quiere decir que en esa tarea no hay tiempo para calcular. En Control son solo de implantes y no se cuentan los tiempos de más de 12 minutos por pieza, que suelen ser una pausa sin cerrar.';
+function ppLinea(t, a){ var v = a.filter(function(r){ return !r.x; }); return [ppUni(v, 'd').length, ppUni(v, 'l').length, ppPz(t, v), t === PP_PM ? '–' : num(ppSum(v, 'r'), 0), ppMin(t, a)]; }
+function ppKpis(a){ return '<div class="kpis">' + a.map(function(x){ return '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div></div>'; }).join('') + '</div>'; }
+function ppRender(){
+  var T = PP.filter(function(r){ return famOkSi(r.pr); }), orden = function(a, b){ return a.localeCompare(b, 'es'); };
+  var gente = ppUni(PP.filter(function(r){ return !r.x; }), 'p').filter(function(x){ return x !== 'Sin persona'; }).sort(orden);
+  var areas = PP_AREAS.filter(function(t){ return PP.some(function(r){ return r.t === t; }); });
+  if (!PP_P) PP_P = gente[0] || '';
+  var ops = PP_V === 'p' ? gente : areas, act = PP_V === 'p' ? PP_P : PP_A;
+  if (act && ops.indexOf(act) < 0) ops = ops.concat([act]);
+  $('ppCual').innerHTML = ops.map(function(x){ return '<option' + (x === act ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+  $('ppVp').className = 'fambtn' + (PP_V === 'p' ? ' act' : ''); $('ppVa').className = 'fambtn' + (PP_V === 'a' ? ' act' : '');
+  var cab = '<h1>' + esc(act) + '</h1><p class="mut" style="margin:0 0 10px">Del ' + fecha(PP_R[0]) + ' al ' + fecha(PP_R[1]) + (famSel() ? ' · solo ' + esc(famSel().toLowerCase()) : '') + ' · según lo cargado en cada pantalla</p>';
+  $('ppOut').innerHTML = cab + (PP_V === 'p' ? ppPersona(T) : ppArea(T, orden));
+}
+function ppPersona(T){
+  var a = T.filter(function(r){ return r.p === PP_P; }), v = a.filter(function(r){ return !r.x; });
+  if (!v.length) return '<div class="card"><p class="mut">No hay nada cargado a su nombre en este período.</p></div>';
+  var ar = PP_AREAS.filter(function(t){ return v.some(function(r){ return r.t === t; }); });
+  var h = ppKpis([['Días con carga', ppUni(v, 'd').length], ['Tareas distintas', ar.length], ['Lotes distintos', ppUni(v, 'l').length], ['Rechazadas que cargó', num(ppSum(v, 'r'), 0)]]);
+  h += '<div class="card"><h2>En qué trabajó</h2>' + ppTabla([['Tarea']].concat(PP_COL), ar.map(function(t){ return ['<b>' + esc(t) + '</b>'].concat(ppLinea(t, a.filter(function(r){ return r.t === t; }))); })) +
+    '<p class="mut">No se suman las piezas entre tareas: la misma pieza pasa por varias. ' + PP_NOTA + '</p></div>';
+  var ds = []; for (var x = PP_R[0]; x <= PP_R[1]; x = ppMas(x, 1)) ds.push(x);
+  var cada = ds.length > 60 ? 14 : ds.length > 10 ? 5 : 1;
+  h += '<div class="card"><h2>Qué días cargó</h2><div class="tabla-wrap"><div class="ppdias" style="grid-template-columns:auto repeat(' + ds.length + ',minmax(0,1fr))' + (ds.length > 60 ? ';gap:3px 1px' : '') + '">' +
+    ar.map(function(t){ return '<span>' + esc(t) + '</span>' + ds.map(function(d){ var c = v.filter(function(r){ return r.t === t && r.d === d; }).length; return '<i class="' + (c ? 's' : '') + '" title="' + ppF(d) + (c ? ': ' + c + ' registro(s)' : ': sin carga') + '"></i>'; }).join(''); }).join('') +
+    '<span></span>' + ds.map(function(d, i){ return '<em>' + ((ds.length - 1 - i) % cada === 0 ? ppF(d) : '') + '</em>'; }).join('') + '</div></div>' +
+    '<p class="mut">No es asistencia: un día en gris solo quiere decir que ese día no cerró nada a su nombre. Los fines de semana también aparecen en gris.</p></div>';
+  var cq = T.filter(function(r){ return r.t === 'Control de Calidad' && r.pt > 0; }), mi = cq.filter(function(r){ return r.p === PP_P; });
+  var pr = ppUni(mi, 'pr').map(function(p){ return [p, mi.filter(function(r){ return r.pr === p; }), cq.filter(function(r){ return r.pr === p && r.p !== PP_P; })]; }).filter(function(x){ return x[2].length; }).sort(function(a, b){ return b[1].length - a[1].length; });
+  if (pr.length) h += '<div class="card"><h2>Control: minutos por pieza en el mismo producto</h2>' + ppTabla([['Producto'], [esc(PP_P), 1], ['El resto del equipo', 1], ['Controles comparados', 1]], pr.map(function(x){ return [esc(x[0]), '<b>' + num(ppMpp(x[1]), 1) + '</b>', num(ppMpp(x[2]), 1), x[1].length + ' y ' + x[2].length]; })) +
+    '<p class="mut">Es una orientación, no una nota: influyen la medida, cuántas muestras se miden y si el lote viene con problemas. Con menos de 5 controles de cada lado no alcanza para sacar conclusiones.</p></div>';
+  v = v.slice().sort(function(a, b){ return a.d < b.d ? 1 : a.d > b.d ? -1 : PP_AREAS.indexOf(a.t) - PP_AREAS.indexOf(b.t); });
+  h += '<div class="card"><h2>Detalle</h2>' + ppTabla([['Fecha'], ['Tarea'], ['Lote'], ['Producto y medida'], ['Piezas', 1], ['Rech.', 1], ['Minutos', 1]], v.map(function(r){
+    var f = [ppF(r.d), esc(r.t), esc(r.l), esc((r.pr || '') + ' ' + (r.m && r.m !== '-' ? r.m : '')), ppPz(r.t, [r]), r.r ? num(r.r, 0) : '', r.av ? '<span class="mut">' + num(r.av, 0) + ' (no se cuenta)</span>' : r.min ? num(r.min, 0) : ''];
+    f.lote = r.l; return f; })) + '</div>';
+  return h;
+}
+function ppArea(T, orden){
+  T = T.filter(function(r){ return r.t === PP_A; });
+  var v = T.filter(function(r){ return !r.x; }), pm = PP_A === PP_PM;
+  if (!v.length) return '<div class="card"><p class="mut">No hay nada cargado en esta área en el período.</p></div>';
+  var g = ppUni(v, 'p').sort(function(a, b){ return a === 'Sin persona' ? 1 : b === 'Sin persona' ? -1 : orden(a, b); });
+  var h = ppKpis([[pm ? 'Cotas medidas' : 'Piezas', num(ppSum(v, 'n'), 0)], ['Lotes distintos', ppUni(v, 'l').length], ['Rechazadas', pm ? '–' : num(ppSum(v, 'r'), 0)], ['Personas', g.filter(function(x){ return x !== 'Sin persona'; }).length]]);
+  h += '<div class="card"><h2>Quiénes trabajaron</h2>' + ppTabla([['Persona']].concat(PP_COL), g.map(function(p){ return ['<b>' + esc(p) + '</b>'].concat(ppLinea(PP_A, T.filter(function(r){ return r.p === p; }))); })) +
+    '<p class="mut">Está en orden alfabético, no es un ranking. ' + PP_NOTA + '</p></div>';
+  var ps = ppUni(v, 'pr').map(function(p){ return [p, v.filter(function(r){ return r.pr === p; }), T.filter(function(r){ return r.pr === p; })]; }).sort(function(a, b){ return ppSum(b[1], 'n') - ppSum(a[1], 'n'); });
+  return h + '<div class="card"><h2>Por producto</h2>' + ppTabla([['Producto'], ['Lotes', 1], ['Piezas', 1], ['Rechazadas', 1], ['Minutos por pieza', 1]], ps.map(function(x){ var m = ppMpp(x[2]); return [esc(x[0]), ppUni(x[1], 'l').length, ppPz(PP_A, x[1]), pm ? '–' : num(ppSum(x[1], 'r'), 0), m == null ? '–' : num(m, 1)]; })) + '</div>';
 }
 
 cargarFam().then(cargarAle);
