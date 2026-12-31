@@ -167,9 +167,9 @@ window.BIOFIX_CAMBIOS = ['movimientos', 'asignaciones', 'hoja:Lavado Final', 'ho
 
 /* 18/11/2026: las observaciones no se pueden agrandar (se desfasaba el formulario) */
 textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;}
-  .tet{ display:block; width:-moz-fit-content; width:fit-content; font-size:13px; font-weight:700; line-height:1.2; padding:3px 9px; border-radius:6px; white-space:nowrap; margin:5px 0 3px; }
-  .tet-con{ background:#1d4ed8; color:#fff; }
-  .tet-sin{ background:#fde68a; color:#78350f; }
+  .tet{ display:block; width:-moz-fit-content; width:fit-content; font-size:13px; font-weight:600; line-height:1.2; padding:2px 8px; border-radius:6px; white-space:nowrap; margin:5px 0 3px; }
+  .tet-con{ background:#eef2f6; color:#334155; }
+  .tet-sin{ background:#fdf3dc; color:#7c5a1e; }
 </style>
 </head>
 <body>
@@ -341,7 +341,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   /* Clave estable de un lote (el desplegable ya no depende de la posición en la lista). */
   function teton_(t) {   // 31/12/2026: tetón bien visible, un color para "con" y otro para "sin"
     t = String(t == null ? '' : t).trim(); if (!t || t === '-' || t === '—') return '';
-    return ' <span class="tet ' + (/^sin/i.test(t) ? 'tet-sin' : 'tet-con') + '">' + esc_(t.replace(/teton/i, 'tetón').toUpperCase()) + '</span>';
+    return ' <span class="tet ' + (/^sin/i.test(t) ? 'tet-sin' : 'tet-con') + '">' + esc_(t.toLowerCase().replace('teton', 'tetón').replace(/^./, function (c) { return c.toUpperCase(); })) + '</span>';
   }
   function clave_(x) { return [x.producto, x.teton, x.medida, x.lote, x.refControl].map(function (v) { return String(v == null ? '' : v).trim(); }).join('\u00a6'); }
   function esc_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
