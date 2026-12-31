@@ -9,22 +9,80 @@
 <script>/* Tiempo real: cuando cambia algo en Supabase, la pantalla se recarga sola (ver gas.js) */
 window.BIOFIX_REFRESCAR = function () { refrescarTodo(); };
 window.BIOFIX_CAMBIOS = ['movimientos', 'asignaciones', 'hoja:Lavado Final', 'hoja:Lavado Grueso'];</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="gas.js"></script>
 <script>
-(function(){
- function L(p,t,m,l,d,r){return {producto:p,teton:t,medida:m,lote:'Lote '+l,disponible:d,refControl:r}}
- var F=[L('Monopieza','con teton','3.0 X 11,5mm','0957',30,''),L('Monopieza','con teton','3.0 X 15mm','0970',100,'01'),L('Monopieza','con teton','4.0 X 18mm','1006',50,'04'),L('Monopieza','con teton','3.5 X 10mm','1034',50,'03'),L('Monopieza','con teton','3.5 X 13mm','1037',49,'04'),L('Tapon porta implante Generico','-','9,9mm','1226',591,'')];
- window.DEMO={G:[L('Monopieza','con teton','3.5 X 15mm','2001',100,'04'),L('Monopieza','con teton','4.0 X 10mm','2002',150,'01'),L('Hexágono Interno','con teton','3.75 X 10mm','2003',80,'03'),L('Fresa Lanza corta Ø2','-','2','2004',95,'')],F:F,falla:false,enviado:null};
- DEMO.tabla=function(its,mas){var c=document.getElementById('registro');if(!c)return;DEMO.its=mas?DEMO.its.concat(its):its;c.innerHTML='<h2>Qué se guardaría</h2><div style="overflow-x:auto"><table><tr><th>N° de lavado</th><th>Lote</th><th>Producto</th><th>Medida</th><th>Cantidad</th><th>Rechazadas</th><th>REF</th><th>Lava</th></tr>'+DEMO.its.map(function(i){return '<tr>'+[i.loteLavado,i.lote,i.producto,i.medida,i.cantidad,i.rechazadasTapon||i.rechazadas||0,i.refControl||'—',i.responsable].map(function(v){return '<td>'+v+'</td>'}).join('')+'</tr>'}).join('')+'</table></div>'};
- window.BIOFIX={sesion:Promise.resolve({}),esAdmin:function(){return true},supabase:{rpc:function(){return Promise.resolve({data:{'5720':'Lote 1051','5721':'Lote 0959','5724':'Lote 1226'}})}},llamar:function(){return Promise.resolve([])}};
- var cp=function(x){return JSON.parse(JSON.stringify(x))};
- var FN={lgObtenerDisponibles:function(){return cp(DEMO.G)},lgRegistrar:function(i){DEMO.env=(DEMO.env||[]).concat([i]);if(DEMO.fallaG===i.lote)throw new Error('prueba de falla');DEMO.G.forEach(function(x){if(x.lote===i.lote)x.disponible-=i.cantidad});DEMO.G=DEMO.G.filter(function(x){return x.disponible>0});DEMO.tabla([i],DEMO.ult&&Date.now()-DEMO.ult<4000);DEMO.ult=Date.now();return {msg:'ok'}},lfObtenerDisponibles:function(){return cp(DEMO.F)},lfGenerarPdfDelDiaEnSegundoPlano:function(){return {}},
-  lfRegistrarGrupo:function(p){DEMO.enviado=p;if(DEMO.falla)throw new Error('prueba de falla');p.items.forEach(function(i){DEMO.F.forEach(function(x){if(x.lote===i.lote&&x.medida===i.medida)x.disponible-=i.cantidad})});DEMO.F=DEMO.F.filter(function(x){return x.disponible>0});
-   DEMO.tabla(p.items);
-   return {exitosos:p.items.map(function(_,n){return n}),fallidos:[]}}};
- window.google={script:{get run(){var ok=function(){},ko=function(){};var p=new Proxy({},{get:function(t,k){return k==='withSuccessHandler'?function(f){ok=f;return p}:k==='withFailureHandler'?function(f){ko=f;return p}:function(){var a=arguments;setTimeout(function(){var r;try{if(!FN[k])throw new Error('En la pr\u00e1ctica esto no est\u00e1 disponible.');r=FN[k].apply(null,a)}catch(e){return ko(e)}ok(r)},k==='lfRegistrarGrupo'?900:k==='lgRegistrar'?500:120)}}});return p}}};
+/* ===== Lecturas rápidas desde Supabase (Lavados Grueso / Final) =====
+ * Estas lecturas salen de UNA consulta a Supabase (función lavados_disponibles) en vez de ir al Apps Script,
+ * con la misma lógica que Codigo.gs. Si algo falla, cae solo al Apps Script.
+ * ?modo=hoja en la dirección -> siempre Apps Script (plan B).
+ * ?comparar=1 -> compara Supabase contra Apps Script y muestra el resultado abajo a la izquierda. */
+(function () {
+  var RPC = 'lavados_disponibles';
+  var cache = null, cacheT = 0;
+  function datos() {
+    var ahora = Date.now();
+    if (cache && ahora - cacheT < 3000) return cache;   // las lecturas de un mismo refresco comparten la consulta
+    cacheT = ahora;
+    cache = BIOFIX.supabase.rpc(RPC).then(function (r) {
+      if (r.error) throw new Error(r.error.message);
+      return r.data || {};
+    });
+    cache.catch(function () { cache = null; });
+    return cache;
+  }
+  var SACAR = {
+    lgObtenerDisponibles: function (d) { return d.lg; },
+    lfObtenerDisponibles: function (d) { return d.lf; }
+  };
+  function planB(fn) {
+    return function () {
+      var args = Array.prototype.slice.call(arguments);
+      return datos().then(function (d) {
+        var r = SACAR[fn](d);
+        if (r == null) throw new Error('la copia de la hoja todavía no está en Supabase');
+        return r;
+      }).catch(function (e) {
+        console.warn(fn + ' desde Supabase falló, uso Apps Script:', e.message);
+        return BIOFIX.llamar(fn, args);
+      });
+    };
+  }
+  window.BIOFIX_LAVADOS_INVALIDAR = function () { cache = null; cacheT = 0; };
+  window.BIOFIX_LOCAL = {};
+  Object.keys(SACAR).forEach(function (fn) { window.BIOFIX_LOCAL[fn] = planB(fn); });
+
+  if (/[?&]comparar=1\b/.test(location.search)) {
+    window.addEventListener('load', function () {
+      function clave(x) {
+        return ['producto', 'teton', 'medida', 'lote', 'disponible', 'fila', 'cantidad', 'rechazadas',
+                'cantidadTotal', 'enviadoCant', 'restante', 'refControl']
+          .map(function (k) { var v = x[k]; return (v == null ? '' : String(v).trim()); }).join('|');
+      }
+      function lista(r) { var a = Array.isArray(r) ? r : ((r && r.items) || []); return a.map(clave).sort(); }
+      BIOFIX.sesion.then(function () {
+        return Promise.all(Object.keys(SACAR).map(function (fn) {
+          return Promise.all([datos().then(SACAR[fn]), BIOFIX.llamar(fn, [])]).then(function (p) {
+            var a = lista(p[0]), b = lista(p[1]);
+            var extra = (p[0] && p[0].subtotal != null) ? ' · subtotal ' + p[0].subtotal + ' / ' + p[1].subtotal : '';
+            var dif = a.filter(function (x) { return b.indexOf(x) < 0; }).concat(b.filter(function (x) { return a.indexOf(x) < 0; }).map(function (x) { return 'AS: ' + x; }));
+            console.log(fn, { supabase: p[0], appsScript: p[1], diferencias: dif });
+            return fn + ': ' + (a.join('\n') === b.join('\n') ? 'IGUALES ✓' : 'DISTINTOS ✗') +
+                   ' (' + a.length + ' / ' + b.length + ')' + extra +
+                   (dif.length ? '\n   ' + dif.slice(0, 6).join('\n   ') : '');
+          });
+        }));
+      }).then(function (lineas) {
+        var box = document.createElement('pre');
+        box.setAttribute('style', 'position:fixed;left:10px;bottom:50px;z-index:99999;background:#fff;border:2px solid #0284c7;border-radius:8px;padding:10px;font-size:12px;max-width:90vw;max-height:60vh;overflow:auto;white-space:pre-wrap;');
+        box.textContent = 'COMPARACIÓN Supabase vs Apps Script\n' + lineas.join('\n');
+        document.body.appendChild(box);
+      }).catch(function (e) { alert('No se pudo comparar: ' + e.message); });
+    });
+  }
 })();
 </script>
-
 <style>
   :root{ --bx:#e2e8f0; --tx:#0f172a; --mut:#64748b; --acc:#0284c7; --ok:#15803d; }
   *{ box-sizing:border-box; font-family:Arial, sans-serif; }
@@ -114,7 +172,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 <body>
 <div class="container">
   <h1>Lavados — Bio-Fix</h1>
-  <p style="background:#fff7ed;color:#9a3412;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:700;margin:0 0 12px;">PRÁCTICA: no se guarda nada real (los lotes de Lavado Grueso son inventados). Para empezar de nuevo, tocá F5.</p>
+  <p style="margin:4px 0 10px;font-size:13px;"><a href="depositolf.html" style="color:#0284c7;font-weight:700;">→ Depósito: mandar lotes a Lavado Final</a></p>
   <div id="diag"></div>
 
   <div class="tabs">
@@ -324,13 +382,13 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   }
 
 
-  var LF_STORAGE_KEY = 'practicaLavadoFinal_v2';
-  var GG_STORAGE_KEY = 'practicaLavadoGrueso_v2';
+  var LF_STORAGE_KEY = 'bioFixLavadoFinalEstado_v2';
+  var GG_STORAGE_KEY = 'bioFixLavadoGruesoEstado_v2';
   var MIGRAR_TIEMPOS = false;
 
   function lfMigrarDesdeV1_() {
     try {
-      var txtViejo = localStorage.getItem('practicaLavadoFinal_v1');
+      var txtViejo = localStorage.getItem('bioFixLavadoFinalEstado_v1');
       if (!txtViejo) return;
       var v = JSON.parse(txtViejo) || {};
       var c = v.campos || {};
@@ -345,7 +403,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         });
         actual.grupo = grupo;
         localStorage.setItem(LF_STORAGE_KEY, JSON.stringify(actual));
-        localStorage.removeItem('practicaLavadoFinal_v1');
+        localStorage.removeItem('bioFixLavadoFinalEstado_v1');
         return;
       }
 
@@ -378,17 +436,17 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
         obs: c.obs || '',
         cond: { a: c.condInicial || '', b: c.cond1erDescarte || '', c: c.condUltimoDescarte || '' }
       }));
-      localStorage.removeItem('practicaLavadoFinal_v1');
+      localStorage.removeItem('bioFixLavadoFinalEstado_v1');
     } catch (e) { }
   }
 
   function ggMigrarDesdeV1_() {
     try {
       if (localStorage.getItem(GG_STORAGE_KEY)) return;
-      var txt = localStorage.getItem('practicaLavadoGrueso_v1');
+      var txt = localStorage.getItem('bioFixLavadoGruesoEstado_v1');
       if (!txt) return;
       localStorage.setItem(GG_STORAGE_KEY, txt);
-      localStorage.removeItem('practicaLavadoGrueso_v1');
+      localStorage.removeItem('bioFixLavadoGruesoEstado_v1');
     } catch (e) {}
   }
 
@@ -1088,5 +1146,5 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
     setInterval(refrescarTodo, REFRESCO_MS);
   };
 </script>
-<div class="container"><div class="card" id="registro"><p class="empty">Cuando registres un lavado, acá vas a ver qué se guardaría.</p></div></div><script>window.addEventListener("load",function(){mostrar("final")});</script></body>
+</body>
 </html>
