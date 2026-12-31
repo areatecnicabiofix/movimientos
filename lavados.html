@@ -167,6 +167,9 @@ window.BIOFIX_CAMBIOS = ['movimientos', 'asignaciones', 'hoja:Lavado Final', 'ho
 
 /* 18/11/2026: las observaciones no se pueden agrandar (se desfasaba el formulario) */
 textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;}
+  .tet{ display:block; width:-moz-fit-content; width:fit-content; font-size:13px; font-weight:700; line-height:1.2; padding:3px 9px; border-radius:6px; white-space:nowrap; margin:5px 0 3px; }
+  .tet-con{ background:#1d4ed8; color:#fff; }
+  .tet-sin{ background:#fde68a; color:#78350f; }
 </style>
 </head>
 <body>
@@ -336,6 +339,10 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
   /* La fecha se toma al momento de registrar (si la tablet queda abierta de un día a otro, no queda la de ayer). */
   function actualizarFecha_() { setVal_('g_fecha', hoy()); setVal_('f_fecha', hoy()); }
   /* Clave estable de un lote (el desplegable ya no depende de la posición en la lista). */
+  function teton_(t) {   // 31/12/2026: tetón bien visible, un color para "con" y otro para "sin"
+    t = String(t == null ? '' : t).trim(); if (!t || t === '-' || t === '—') return '';
+    return ' <span class="tet ' + (/^sin/i.test(t) ? 'tet-sin' : 'tet-con') + '">' + esc_(t.replace(/teton/i, 'tetón').toUpperCase()) + '</span>';
+  }
   function clave_(x) { return [x.producto, x.teton, x.medida, x.lote, x.refControl].map(function (v) { return String(v == null ? '' : v).trim(); }).join('\u00a6'); }
   function esc_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   /* Entero >= 0; NaN si no es válido (vacío = NaN). */
@@ -589,7 +596,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       lotes.map(function (x) {
         var k = clave_(x), v = g_vale_(x);
         return '<tr data-fila="' + esc_(k) + '"><td><b>' + esc_(f_corto_(x.lote)) + '</b></td>' +
-          '<td>' + esc_(x.producto + (x.medida && x.medida !== '-' && x.medida !== '—' ? ' ' + x.medida : '')) + (x.teton && x.teton !== '-' ? ' <small>· ' + esc_(String(x.teton).replace('teton', 'tetón')) + '</small>' : '') + '</td>' +
+          '<td>' + esc_(x.producto + (x.medida && x.medida !== '-' && x.medida !== '—' ? ' ' + x.medida : '')) + teton_(x.teton) + '</td>' +
           '<td>' + esc_(x.refControl || '—') + '</td>' +
           '<td>' + inp(k, 'cant', v.cant, 'aria-label="Cantidad"') + '<div class="nota" data-n="cant"></div></td>' +
           '<td>' + inp(k, 'rech', v.rech, 'aria-label="Rechazadas"') + '</td>' +
@@ -758,7 +765,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
       lotes.map(function (x) {
         var k = clave_(x), v = f_vale_(x);
         return '<tr data-fila="' + esc_(k) + '"><td><b>' + esc_(f_corto_(x.lote)) + '</b></td>' +
-          '<td>' + esc_(x.producto + ' ' + x.medida) + (x.teton && x.teton !== '-' ? ' <small>· ' + esc_(String(x.teton).replace('teton', 'tetón')) + '</small>' : '') + '</td>' +
+          '<td>' + esc_(x.producto + ' ' + x.medida) + teton_(x.teton) + '</td>' +
           '<td>' + inp(k, 'cant', String(x.disponible || 0), 'aria-label="Cantidad" readonly tabindex="-1"') + '<div class="nota" data-n="cant"></div></td>' +
           '<td>' + inp(k, 'ref', v.ref, 'aria-label="REF" placeholder="Falta"') + '</td>' +
           '<td>' + inp(k, 'lav', v.lav, 'aria-label="N° de lavado" placeholder="No entra"') + '<div class="nota" data-n="lav"></div></td></tr>';
