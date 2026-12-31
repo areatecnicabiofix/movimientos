@@ -364,6 +364,7 @@ textarea{resize:none !important;max-width:100% !important;box-sizing:border-box;
 
   <div class="card" id="cardBorradores" style="display:none; border-color:#d8b4fe; background:#faf5ff;">
     <h2 style="color:#6b21a8;">Abrillantado en proceso (borradores) <span id="cntBorr" style="font-size:12px; background:#f3e8ff; color:#6b21a8; padding:2px 10px; border-radius:8px;">0</span></h2>
+    <div id="abrFalta" style="display:none; align-items:center; justify-content:space-between; gap:10px; background:#fffbeb; border:1px solid #f59e0b; border-radius:8px; padding:8px 12px; margin-bottom:10px; font-size:13px;"><span id="abrFaltaTxt"></span><button class="btn-submit" style="margin:0; padding:7px 12px; font-size:12px;" onclick="abrFaltaAgregar_()">Agregar</button></div>
     <div id="listaBorradores"></div>
   </div>
 </div>
@@ -467,7 +468,7 @@ function refrescarTodo(silencioso) {
     document.getElementById('btnGrupo').style.display = esAbr ? 'none' : 'inline-block';
     document.getElementById('cardBorradores').style.display = esAbr ? 'block' : 'none';
     var _cr = document.getElementById('cardRegistrar'); if (_cr) _cr.style.display = esAbr ? 'none' : 'block';   // 31/12: en abrillantado no va el panel 2
-    if (esAbr) abrAutoPasar_();
+    if (esAbr) refrescarBorradores();
 
 
     document.getElementById('responsable').value = "Javier";
@@ -1046,37 +1047,21 @@ function refrescarTodo(silencioso) {
   }
 
 
-  /* 31/12/2026: pase automatico a abrillantado. Los lotes que terminaron Primario (cola paraAbrillantar)
-     se registran solos como borrador, sin el panel 2. No duplica: primero lee los que ya estan. */
-  var ABR_AUTOPASANDO = false;
-  function abrAutoPasar_(){
-    if (ABR_AUTOPASANDO) return;
-    var cola = DATA_LAVADO.paraAbrillantar || [];
-    if (!cola.length) { refrescarBorradores(); return; }
-    ABR_AUTOPASANDO = true;
-    google.script.run
-      .withSuccessHandler(function(list){
-        var yaEstan = {}; (list||[]).forEach(function(b){ yaEstan[String(b.lote)] = true; });
-        var faltan = cola.filter(function(x){ return !yaEstan[String(x.lote)]; });
-        if (!faltan.length) { ABR_AUTOPASANDO = false; renderBorradores(list||[]); return; }
-        abrCrearSecuencial_(faltan, 0);
-      })
-      .withFailureHandler(function(e){ ABR_AUTOPASANDO = false; msg('No se pudo leer abrillantado: ' + e.message, false); })
-      .abrListarBorradores();
+  /* 31/12/2026: el servidor crea solo la tarjeta de abrillantado al registrar Lavado Primario.
+     La pantalla NO crea nada sola (se duplicaria). Solo si un lote lleva mas de 2 minutos en la cola
+     sin tarjeta (ej. se elimino el borrador), se ofrece un boton para agregarlo a mano. */
+  var ABR_VISTO = {}, ABR_AGREGADO = {};
+  function abrClaveSel_(){ return document.getElementById('txtLote').value + '|' + document.getElementById('txtMedida').value + '|' + document.getElementById('txtProducto').value; }
+  function abrFaltaPintar_(){
+    var d = document.getElementById('abrFalta'); if (!d) return;
+    var esAbr = document.getElementById('filtroCola').value === 'paraAbrillantar', ahora = Date.now(), cola = esAbr ? (DATA_LAVADO.paraAbrillantar || []) : [], hay = {};
+    cola.forEach(function(x){ var k = claveCard_(x); hay[k] = 1; if (!ABR_VISTO[k]) ABR_VISTO[k] = ahora; });
+    Object.keys(ABR_VISTO).forEach(function(k){ if (!hay[k]) delete ABR_VISTO[k]; });
+    var k = abrClaveSel_(), ver = esAbr && hay[k] && ahora - ABR_VISTO[k] > 120000 && !(ahora - (ABR_AGREGADO[k] || 0) < 120000);
+    d.style.display = ver ? 'flex' : 'none';
+    if (ver) document.getElementById('abrFaltaTxt').textContent = document.getElementById('txtLote').value + ' está esperando y no tiene tarjeta.';
   }
-  function abrCrearSecuencial_(faltan, i){
-    if (i >= faltan.length) { ABR_AUTOPASANDO = false; actualizarInventarios(); refrescarBorradores(); return; }
-    var x = faltan[i];
-    var datos = {
-      producto: x.producto, teton: tetonMostrar_(x), medida: x.medida, lote: x.lote,
-      cantidad: x.disponible, responsable: (document.getElementById('responsable').value || 'Javier'),
-      ciclos: [{ini:'',fin:''},{ini:'',fin:''},{ini:'',fin:''}], tiempoTotal: '', observaciones: ''
-    };
-    google.script.run
-      .withSuccessHandler(function(){ abrCrearSecuencial_(faltan, i + 1); })
-      .withFailureHandler(function(e){ ABR_AUTOPASANDO = false; msg('Error al pasar el lote ' + x.lote + ': ' + e.message, false); refrescarBorradores(); })
-      .abrGuardarBorrador(datos);
-  }
+  function abrFaltaAgregar_(){ ABR_AGREGADO[abrClaveSel_()] = Date.now(); abrFaltaPintar_(); guardarBorradorAbrillantado(); }
 
   function refrescarBorradores(){
     google.script.run
@@ -1099,7 +1084,7 @@ function refrescarTodo(silencioso) {
   function abrEstado_(b){ var c=b.ciclos||[]; for(var i=0;i<3;i++){ if(c[i]&&c[i].ini&&!c[i].fin) return {t:'En ciclo '+(i+1),c:'#0369a1',bg:'#e0f2fe'}; } var any=c.some(function(x){return x&&x.ini;}); if(!any) return {t:'Sin empezar',c:'#64748b',bg:'#f1f5f9'}; return {t:'En proceso',c:'#0369a1',bg:'#e0f2fe'}; }
   function abrSoloEnt_(el){ var v=el.value.replace(/[^0-9]/g,''); if(v!==el.value) el.value=v; }   // solo enteros, sin negativos ni letras
   function abrRechLimite_(f){ var cq=document.getElementById('bcant_'+f), rq=document.getElementById('brech_'+f), av=document.getElementById('brav_'+f); if(!cq||!rq)return; abrSoloEnt_(cq); abrSoloEnt_(rq); var cant=parseInt(cq.value,10)||0, rech=parseInt(rq.value,10)||0; if(rq.value!==''&&rech>cant){ rq.value=String(cant); if(av)av.textContent='Máximo '+cant+' (la cantidad)'; } else if(av){ av.textContent=''; } }
-  function abrMiniTick_(){ Object.keys(BOR_LOTE).forEach(function(f){ var el=document.getElementById('abrMini_'+f); if(!el)return; var txt='\u2014',col='#94a3b8',bg='#f1f5f9'; for(var n=1;n<=3;n++){ var hi=document.getElementById('bc'+n+'i_'+f), hf=document.getElementById('bc'+n+'f_'+f); if(hi&&hi.value&&hf&&!hf.value){ var abs=localStorage.getItem('crono_abs_'+f+'_'+n); var rest=abs?cicloDuracionSeg(n)-Math.floor((Date.now()-parseInt(abs,10))/1000):cicloDuracionSeg(n); txt='C'+n+' '+cicloFmt(Math.max(0,rest)); col='#0369a1'; bg='#e0f2fe'; break; } } if(el.textContent!==txt)el.textContent=txt; el.style.color=col; el.style.background=bg; }); }
+  function abrMiniTick_(){ Object.keys(BOR_LOTE).forEach(function(f){ var el=document.getElementById('abrMini_'+f); if(!el)return; var txt='\u2014',col='#94a3b8',bg='#f1f5f9'; for(var n=1;n<=3;n++){ var hi=document.getElementById('bc'+n+'i_'+f), hf=document.getElementById('bc'+n+'f_'+f); if(hi&&hi.value&&hf&&!hf.value){ var abs=localStorage.getItem('crono_abs_'+f+'_'+n); var paso; if(abs){ paso=Math.floor((Date.now()-parseInt(abs,10))/1000); } else { var h=new Date(); paso=((h.getHours()*60+h.getMinutes()-toMin(hi.value)+1440)%1440)*60+h.getSeconds(); } var rest=cicloDuracionSeg(n)-paso; txt='C'+n+' '+cicloFmt(Math.max(0,rest)); col='#0369a1'; bg='#e0f2fe'; break; } } if(el.textContent!==txt)el.textContent=txt; el.style.color=col; el.style.background=bg; for(var q=2;q<=3;q++){ var bt=document.getElementById(cicloIdBtn(f,q)); if(bt) bt.disabled=!abrAnteriorListo_(f,q); } }); abrFaltaPintar_(); }
   setInterval(abrMiniTick_, 1000);
 
   function cicloDuracionSeg(n){ return n===1 ? 3600 : 900; }
@@ -1310,7 +1295,9 @@ function refrescarTodo(silencioso) {
     setTimeout(function () { if (BOR_LOTE[f] === esperado) finalizarBorrador(f); }, 300);
   }
 
+  function abrAnteriorListo_(f, n){ if (n === 1) return true; var i = document.getElementById('bc'+(n-1)+'i_'+f), e = document.getElementById('bc'+(n-1)+'f_'+f); return !!(i && e && i.value && e.value); }
   function bcIniciarCiclo(f, n){
+    if (!abrAnteriorListo_(f, n)) { msg('Primero tiene que terminar el Ciclo ' + (n-1) + '.', false); return; }
     var key = f+'_'+n;
     if (BOR_CRONOS[key] && BOR_CRONOS[key].id) return;
 
@@ -1408,6 +1395,8 @@ function refrescarTodo(silencioso) {
     document.getElementById('cntBorr').textContent = list.length;
     var cont = document.getElementById('listaBorradores');
     var respPrincipal = document.getElementById('responsable').value;
+    var escrito = {}, foco = null;   // 31/12: lo que se estaba escribiendo no se pierde al redibujar
+    Object.keys(BOR_ID).forEach(function(f){ ['bcant_','brech_'].forEach(function(p){ var e = document.getElementById(p+f); if (!e) return; var k = p + claveCard_(BOR_ID[f]); if (e.value !== e.defaultValue) escrito[k] = e.value; if (document.activeElement === e) foco = k; }); });
     sincronizarTarjetas_(list);
     if(!list.length){ cont.innerHTML = '<p style="color:var(--mut); font-size:13px;">No hay lotes en proceso.</p>'; return; }
     var aReparar = [];
@@ -1444,7 +1433,7 @@ function refrescarTodo(silencioso) {
           '<div id="'+cicloIdCrono(f,n)+'" style="font-family:monospace; font-weight:700; font-size:16px; padding:5px 8px; border-radius:6px; margin-bottom:6px; background:'+(yaTermino?'#dcfce7':'#f1f5f9')+'; color:'+(yaTermino?'#15803d':'#0f172a')+';">'+textoInicial+'</div>'+
           (yaTermino
             ? '<div style="font-size:11px; color:var(--mut);">'+c.ini+' → '+c.fin+'</div>'
-            : '<button class="btn-submit" id="'+cicloIdBtn(f,n)+'" style="margin:0; padding:6px 10px; font-size:12px;'+(enCurso?' display:none;':'')+'" onclick="bcIniciarCiclo('+f+','+n+')">▶ Iniciar</button>'
+            : '<button class="btn-submit" id="'+cicloIdBtn(f,n)+'" style="margin:0; padding:6px 10px; font-size:12px;'+(enCurso?' display:none;':'')+'" '+(n > 1 && !((b.ciclos[n-2]||{}).ini && (b.ciclos[n-2]||{}).fin) ? ' disabled' : '')+' onclick="bcIniciarCiclo('+f+','+n+')">▶ Iniciar</button>'
           ) +
           (enCurso ? '<div style="font-size:11px; color:#0369a1; margin-top:4px;">Iniciado '+c.ini+'</div>' : '') +
         '</div>';
@@ -1461,7 +1450,7 @@ function refrescarTodo(silencioso) {
           '<div class="grid-3" style="margin-top:10px;">'+ciclo(1)+ciclo(2)+ciclo(3)+'</div>'+
           '<div style="margin-top:6px; font-size:12px; color:var(--mut);">Tiempo total: <b id="btot_'+f+'">'+(b.tiempoTotal||'0h 00min')+'</b></div>'+
           '<div class="grid-3" style="margin-top:10px;">'+
-            '<div><label>Cantidad OK</label><input type="number" min="0" id="bcant_'+f+'" value="'+b.cantidad+'" oninput="abrSoloEnt_(this); abrRechLimite_('+f+')"></div>'+
+            '<div><label>Cantidad OK</label><input type="number" min="0" id="bcant_'+f+'" value="'+b.cantidad+'" oninput="abrSoloEnt_(this)" onchange="abrRechLimite_('+f+')"></div>'+
             '<div><label>Rechazadas</label><input type="number" min="0" id="brech_'+f+'" value="0" oninput="abrRechLimite_('+f+')"><div id="brav_'+f+'" style="font-size:11px; color:#b91c1c; font-weight:700; margin-top:3px;"></div></div>'+
             '<div><label>Responsable</label><input id="bresp_'+f+'" value="'+respTarjeta+'" readonly style="background:#e2e8f0; font-weight:700;"></div>'+
           '</div>'+
@@ -1475,6 +1464,8 @@ function refrescarTodo(silencioso) {
         '</div></div>';
     }).join('');
 
+    list.forEach(function(b){ ['bcant_','brech_'].forEach(function(p){ var k = p + claveCard_(b), e = document.getElementById(p+b.fila); if (!e) return; if (escrito[k] != null) e.value = escrito[k]; if (foco === k) e.focus(); }); });
+    abrMiniTick_();
     // lo que faltaba en la hoja (p. ej. la hora de inicio) se vuelve a guardar
     aReparar.forEach(function(f){
       calcTotalCard(f);
